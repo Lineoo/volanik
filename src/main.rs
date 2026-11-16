@@ -3,11 +3,13 @@
 use std::time::Instant;
 
 use crate::{
-    control::Control, overlay::Overlay, render::Render, scene::Scene, skybox::Skybox, window::Input,
+    control::Control, overlay::Overlay, remote::Remote, render::Render, scene::Scene,
+    skybox::Skybox, window::Input,
 };
 
 mod control;
 mod overlay;
+mod remote;
 mod render;
 mod scene;
 mod shaders;
@@ -24,6 +26,7 @@ fn main() {
 }
 
 struct Volanik {
+    remote: Remote,
     render: Render,
     skybox: Skybox,
     scene: Scene,
@@ -34,7 +37,7 @@ struct Volanik {
 }
 
 impl Volanik {
-    fn create(render: Render, pixels_per_point: f32) -> Self {
+    fn create(render: Render, overlay: Overlay, remote: Remote) -> Self {
         let control = Control::default();
         let input = Input::default();
 
@@ -42,9 +45,9 @@ impl Volanik {
         let scene_layout = Scene::layout(options.device);
         let skybox = Skybox::new(options, &scene_layout);
         let scene = Scene::new(options.device, &scene_layout);
-        let overlay = Overlay::new(options.device, options.format, pixels_per_point);
 
         Self {
+            remote,
             render,
             skybox,
             scene,
@@ -63,8 +66,12 @@ impl Volanik {
             false => self.control.input(&self.input, dt),
         }
 
-        self.overlay
-            .frame(&mut self.control, &mut self.skybox, &mut self.render);
+        self.overlay.frame(
+            &self.remote,
+            &mut self.control,
+            &mut self.skybox,
+            &mut self.render,
+        );
 
         let options = self.render.options_creation();
         self.scene.write(
@@ -77,8 +84,9 @@ impl Volanik {
     }
 
     fn draw(&mut self) {
-        self.render.render(&mut self.overlay, |rpass| {
-            self.skybox.draw(rpass, &self.scene);
-        });
+        self.render
+            .render(&self.remote, &mut self.overlay, |rpass| {
+                self.skybox.draw(rpass, &self.scene);
+            });
     }
 }

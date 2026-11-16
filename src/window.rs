@@ -10,7 +10,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Volanik, render::Render};
+use crate::{Volanik, overlay::Overlay, remote::Remote, render::Render};
 
 #[derive(Default)]
 pub struct MainEventLoop {
@@ -60,11 +60,24 @@ impl ApplicationHandler for MainEventLoop {
         let window = Arc::<dyn Window>::from(event_loop.create_window(attr).unwrap());
         let render = pollster::block_on(Render::new(window.clone(), window.surface_size()));
         let pixels_per_point = window.scale_factor() as f32;
+        let proxy = event_loop.create_proxy();
+        let remote = Remote::start(proxy).unwrap_or_else(|error| {
+            log::error!("remote control is unavailable: {error}");
+            Remote::disabled()
+        });
+        let options = render.options_creation();
+        let overlay = Overlay::new(options.device, options.format, pixels_per_point);
         self.window = Some(MainWindow {
             inner: window,
             drag: MouseDrag::default(),
-            main: Volanik::create(render, pixels_per_point),
+            main: Volanik::create(render, overlay, remote),
         });
+    }
+
+    fn proxy_wake_up(&mut self, _event_loop: &dyn ActiveEventLoop) {
+        if let Some(window) = &self.window {
+            window.inner.request_redraw();
+        }
     }
 
     fn window_event(
@@ -87,10 +100,13 @@ impl ApplicationHandler for MainEventLoop {
             WindowEvent::RedrawRequested => {
                 window.main.prepare();
                 window.main.draw();
-                window.inner.request_redraw();
+                if !window.main.remote.active() {
+                    window.inner.request_redraw();
+                }
             }
             WindowEvent::SurfaceResized(size) => {
                 window.main.render.resize(size);
+                window.inner.request_redraw();
             }
             WindowEvent::PointerButton {
                 state,
@@ -146,6 +162,10 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::F5) if pressed => {
                         let options = window.main.render.options_creation();
                         window.main.skybox.reload(options);
+                    }
+                    PhysicalKey::Code(KeyCode::F7) if pressed => {
+                        window.main.remote.deactivate();
+                        window.inner.request_redraw();
                     }
                     _ => (),
                 }

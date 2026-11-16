@@ -1,9 +1,9 @@
-use std::path::PathBuf;
+use std::path::Path;
 
 use wgpu::*;
 use winit::dpi::PhysicalSize;
 
-use crate::overlay::Overlay;
+use crate::{overlay::Overlay, remote::Remote};
 
 const MSAA_SAMPLE_COUNT: u32 = 1;
 
@@ -11,7 +11,7 @@ pub struct Render {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     resolve: Option<Texture>,
-    export: Option<Export>,
+    export: Option<Buffer>,
 
     instance: Instance,
     adapter: Adapter,
@@ -33,11 +33,6 @@ pub struct RenderCreationOptions<'r> {
 pub struct RenderUpdateOptions<'r> {
     pub queue: &'r Queue,
     pub size: PhysicalSize<u32>,
-}
-
-struct Export {
-    path: PathBuf,
-    buffer: Buffer,
 }
 
 impl RenderUpdateOptions<'_> {
@@ -88,10 +83,7 @@ impl Render {
         let resolve =
             (MSAA_SAMPLE_COUNT > 1).then(|| device.create_texture(&msaa_texture(&config)));
 
-        let export = std::env::var_os("VOLANIK_EXPORT_PATH").map(|p| Export {
-            path: PathBuf::from(p),
-            buffer: device.create_buffer(&export_buffer(&config)),
-        });
+        let export = Some(device.create_buffer(&export_buffer(&config)));
 
         Render {
             surface,
@@ -115,7 +107,7 @@ impl Render {
             *resolve = self.device.create_texture(&msaa_texture(&self.config));
         }
         if let Some(export) = &mut self.export {
-            export.buffer = self.device.create_buffer(&export_buffer(&self.config));
+            *export = self.device.create_buffer(&export_buffer(&self.config));
         }
     }
 
@@ -126,7 +118,7 @@ impl Render {
             *resolve = self.device.create_texture(&msaa_texture(&self.config));
         }
         if let Some(export) = &mut self.export {
-            export.buffer = self.device.create_buffer(&export_buffer(&self.config));
+            *export = self.device.create_buffer(&export_buffer(&self.config));
         }
     }
 
@@ -152,7 +144,12 @@ impl Render {
         }
     }
 
-    pub fn render(&self, overlay: &mut Overlay, f: impl FnOnce(&mut RenderPass<'static>)) {
+    pub fn render(
+        &self,
+        remote: &Remote,
+        overlay: &mut Overlay,
+        f: impl FnOnce(&mut RenderPass<'static>),
+    ) {
         let surface = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
             CurrentSurfaceTexture::Suboptimal(surface_texture) => surface_texture,
@@ -201,13 +198,17 @@ impl Render {
 
         drop(rpass);
 
-        if let Some(export) = &self.export {
-            export.export(&self.config, &surface.texture, &mut encoder);
+        let exports = remote.take_export_requests();
+        if let Some(buffer) = &self.export
+            && !exports.is_empty()
+        {
+            export(buffer, &self.config, &surface.texture, &mut encoder);
             self.queue.submit([encoder.finish()]);
             self.queue.present(surface);
-            export.save(&self.config, &self.device);
-            // TODO now only export once, we need remote
-            std::process::exit(0);
+            for request in exports {
+                save(buffer, &self.config, &self.device, &request.path);
+                request.succeed(self.config.width, self.config.height);
+            }
         } else {
             self.queue.submit([encoder.finish()]);
             self.queue.present(surface);
@@ -215,82 +216,79 @@ impl Render {
     }
 }
 
-impl Export {
-    fn export(
-        &self,
-        config: &SurfaceConfiguration,
-        surface: &Texture,
-        encoder: &mut CommandEncoder,
+fn export(
+    buffer: &Buffer,
+    config: &SurfaceConfiguration,
+    surface: &Texture,
+    encoder: &mut CommandEncoder,
+) {
+    let (bytes_per_row, rows_per_image) = export_extend(config);
+    encoder.copy_texture_to_buffer(
+        TexelCopyTextureInfo {
+            texture: surface,
+            mip_level: 0,
+            origin: Origin3d::ZERO,
+            aspect: TextureAspect::All,
+        },
+        TexelCopyBufferInfo {
+            buffer,
+            layout: TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(rows_per_image),
+            },
+        },
+        Extent3d {
+            width: config.width,
+            height: config.height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+fn save(buffer: &Buffer, config: &SurfaceConfiguration, device: &Device, path: &Path) {
+    let (row, col) = export_extend(config);
+    let (row_png, col_png) = (config.width * 4, config.height);
+    let (row, _col) = (row as usize, col as usize);
+    let (row_png, col_png) = (row_png as usize, col_png as usize);
+
+    let slice = buffer.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+    device.poll(PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+
+    let data = slice.get_mapped_range().unwrap();
+    let mut pixels = Vec::with_capacity(row_png * col_png);
+    for line in data.chunks(row) {
+        pixels.extend_from_slice(&line[..row_png]);
+    }
+    drop(data);
+    buffer.unmap();
+
+    // The surface is usually BGRA, but the PNG writer expects RGBA.
+    if matches!(
+        config.format,
+        TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
     ) {
-        let (bytes_per_row, rows_per_image) = export_extend(config);
-        encoder.copy_texture_to_buffer(
-            TexelCopyTextureInfo {
-                texture: surface,
-                mip_level: 0,
-                origin: Origin3d::ZERO,
-                aspect: TextureAspect::All,
-            },
-            TexelCopyBufferInfo {
-                buffer: &self.buffer,
-                layout: TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(bytes_per_row),
-                    rows_per_image: Some(rows_per_image),
-                },
-            },
-            Extent3d {
-                width: config.width,
-                height: config.height,
-                depth_or_array_layers: 1,
-            },
-        );
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
     }
 
-    fn save(&self, config: &SurfaceConfiguration, device: &Device) {
-        let (row, col) = export_extend(config);
-        let (row_png, col_png) = (config.width * 4, config.height);
-        let (row, _col) = (row as usize, col as usize);
-        let (row_png, col_png) = (row_png as usize, col_png as usize);
-
-        let slice = self.buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
-        device.poll(PollType::wait_indefinitely()).unwrap();
-        rx.recv().unwrap().unwrap();
-
-        let data = slice.get_mapped_range().unwrap();
-        let mut pixels = Vec::with_capacity(row_png * col_png);
-        for line in data.chunks(row) {
-            pixels.extend_from_slice(&line[..row_png]);
-        }
-        drop(data);
-        self.buffer.unmap();
-
-        // The surface is usually BGRA, but the PNG writer expects RGBA.
-        if matches!(
-            config.format,
-            TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb
-        ) {
-            for pixel in pixels.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
-        }
-
-        if let Some(parent) = self.path.parent().filter(|parent| !parent.is_empty()) {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-
-        let file = std::fs::File::create(&self.path).unwrap();
-        let mut encoder =
-            png::Encoder::new(std::io::BufWriter::new(file), config.width, config.height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(&pixels).unwrap();
-        writer.finish().unwrap();
-
-        log::info!("exported frame to {}", self.path.display());
+    if let Some(parent) = path.parent().filter(|parent| !parent.is_empty()) {
+        std::fs::create_dir_all(parent).unwrap();
     }
+
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), config.width, config.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+
+    log::info!("exported frame to {}", path.display());
 }
 
 fn configuration(
