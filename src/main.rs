@@ -60,6 +60,7 @@ impl Volanik {
 
     fn prepare(&mut self) {
         let dt = self.last.elapsed();
+        self.last = Instant::now();
 
         match self.overlay.wants_keyboard() {
             true => self.control.input(&Input::default(), dt),
@@ -79,8 +80,6 @@ impl Volanik {
             options.update.queue,
             &self.control.scene(options.update.aspect_ratio()),
         );
-
-        self.last = Instant::now();
     }
 
     fn draw(&mut self) {

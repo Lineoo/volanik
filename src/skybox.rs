@@ -19,7 +19,7 @@ pub struct CloudsUniform {
     pub light_step: i32,
     pub light_dist: f32,
     pub atmos_step: i32,
-    pub index: f32,
+    pub _unused0: f32,
     pub random: f32,
 }
 
@@ -35,7 +35,7 @@ impl Default for CloudsUniform {
             light_step: 4,
             light_dist: 2e3,
             atmos_step: 2,
-            index: 1.42,
+            _unused0: 1.42,
             random: 1.0,
         }
     }

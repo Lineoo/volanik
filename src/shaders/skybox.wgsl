@@ -13,7 +13,7 @@ struct Clouds {
     light_step: i32,
     light_dist: f32,
     atmos_step: i32,
-    index: f32,
+    _unused: f32,
     random: f32,
 }
 
@@ -95,9 +95,11 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
         let transmission = exp(-(clouds.absorb + clouds.scatter) * (dens + dens_sun));
         let trans_atmos = exp(-BETA_RAY * dens_atmos);
 
-        color += IRRADIATION_RATE * trans_atmos * transmission * sun_phase
+        let this_color = IRRADIATION_RATE * trans_atmos * transmission * sun_phase
             * (clouds.scatter / (clouds.scatter + clouds.absorb))
             * (1.0 - exp(-(clouds.scatter + clouds.absorb) * density * ds));
+
+        color += this_color;
         dens += density * ds;
         s += ds;
     }

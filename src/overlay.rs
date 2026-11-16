@@ -716,8 +716,6 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
                 .speed(0.1e3)
                 .range(0.1e3..=100e3),
         );
-        ui.label("指数");
-        ui.add(DragValue::new(&mut clouds.index).speed(0.01).range(1..=4));
         ui.label("随机化");
         ui.add(
             DragValue::new(&mut clouds.random)
