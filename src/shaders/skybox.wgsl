@@ -14,6 +14,7 @@ struct Clouds {
     light_dist: f32,
     atmos_step: i32,
     index: f32,
+    random: f32,
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -68,10 +69,11 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
     let s_high = spherical_intersect_bi(p, dir, 10000);
     var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
     if s > 300e3 { return vec4f(); }
-    let noum = (pow(clouds.index, f32(clouds.step)) - 1) * (clouds.index - 1);
+    let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
+    let interval = mix(0.5, hash13(dir * 21.3 + fract(scene.time * 10.0)), clouds.random);
     for (var i = 0; i < clouds.step; i++) {
-        let ds = clouds.dist * pow(clouds.index, f32(i)) / noum;
-        let p_cloud = p + dir * (s + ds * hash13(dir * 21.3) * 2);
+        let ds = clouds.dist * f32((i + 1) * (i + 1)) / noum;
+        let p_cloud = p + dir * (s + ds * interval);
         let density = cloud_density(p_cloud);
 
         var dens_sun = 0.0;

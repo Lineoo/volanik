@@ -612,6 +612,12 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
         );
         ui.label("指数");
         ui.add(DragValue::new(&mut clouds.index).speed(0.01).range(1..=4));
+        ui.label("随机化");
+        ui.add(
+            DragValue::new(&mut clouds.random)
+                .speed(0.01)
+                .range(0.0..=1.0),
+        );
     });
     ui.horizontal(|ui| {
         ui.label("散射");
