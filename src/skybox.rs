@@ -1,3 +1,4 @@
+use glam::Vec3A;
 use wgpu::*;
 
 use crate::{render::RenderCreationOptions, scene::Scene, shaders::Shaders};
@@ -10,6 +11,8 @@ pub struct Skybox {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub struct CloudsUniform {
+    pub noise_scale: Vec3A,
+    pub noise_offset: Vec3A,
     pub density: f32,
     pub step: i32,
     pub dist: f32,
@@ -19,13 +22,16 @@ pub struct CloudsUniform {
     pub light_step: i32,
     pub light_dist: f32,
     pub atmos_step: i32,
-    pub _unused0: f32,
+    pub edge: f32,
     pub random: f32,
+    pub _pad: [u32; 1],
 }
 
 impl Default for CloudsUniform {
     fn default() -> Self {
-        Self {
+        CloudsUniform {
+            noise_scale: Vec3A::splat(0.7e-3),
+            noise_offset: Vec3A::ZERO,
             density: 0.22,
             step: 6,
             dist: 8.6e3,
@@ -35,8 +41,9 @@ impl Default for CloudsUniform {
             light_step: 4,
             light_dist: 2e3,
             atmos_step: 2,
-            _unused0: 1.42,
+            edge: 0.1,
             random: 1.0,
+            _pad: [0; 1],
         }
     }
 }

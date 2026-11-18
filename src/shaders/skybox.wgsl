@@ -4,6 +4,8 @@ struct VertexOutput {
 }
 
 struct Clouds {
+    @size(16) noise_scale: vec3f,
+    @size(16) noise_offset: vec3f,
     density: f32,
     step: i32,
     dist: f32,
@@ -13,7 +15,7 @@ struct Clouds {
     light_step: i32,
     light_dist: f32,
     atmos_step: i32,
-    _unused: f32,
+    edge: f32,
     random: f32,
 }
 
@@ -222,6 +224,10 @@ fn henyey_greenstein(c: f32, g: f32) -> f32 {
 
 fn cloud_density(p: vec3f) -> f32 {
     let height = spherical_height(p);
-    let mask = smoothstep(5000, 6000, height) * smoothstep(10000, 9000, height);
-    return step(1 - clouds.density, (fbm4_vnoise3(p * 0.7e-3) * 0.5 + 0.5) * mask);
+    let mask = smoothstep(5000, 6000, height) * (1 - smoothstep(9000, 10000, height));
+    if mask < 1e-3 { return 0.0; }
+    let gate = 1 - clouds.density;
+    let value = (fbm4_vnoise3((p + clouds.noise_offset) * clouds.noise_scale) * 0.5 + 0.5) * mask;
+    // return step(gate, value);
+    return smoothstep(gate - clouds.edge, gate + clouds.edge, value);
 }

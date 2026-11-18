@@ -708,6 +708,12 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
                 .speed(0.01)
                 .range(0.0..=1.0),
         );
+        ui.label("边缘");
+        ui.add(
+            DragValue::new(&mut clouds.edge)
+                .speed(0.001)
+                .range(0.0..=0.1),
+        );
         ui.label("步数");
         ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(4..=64));
         ui.label("距离");
@@ -762,6 +768,40 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
             DragValue::new(&mut clouds.atmos_step)
                 .speed(0.1)
                 .range(1..=4),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label("偏移");
+        ui.add(
+            DragValue::new(&mut clouds.noise_offset.x)
+                .speed(100)
+                .prefix("X "),
+        );
+        ui.add(
+            DragValue::new(&mut clouds.noise_offset.y)
+                .speed(100)
+                .prefix("Y "),
+        );
+        ui.add(
+            DragValue::new(&mut clouds.noise_offset.z)
+                .speed(100)
+                .prefix("Z "),
+        );
+        ui.label("缩放");
+        ui.add(
+            DragValue::new(&mut clouds.noise_scale.x)
+                .speed(1e-5)
+                .prefix("X "),
+        );
+        ui.add(
+            DragValue::new(&mut clouds.noise_scale.y)
+                .speed(1e-5)
+                .prefix("Y "),
+        );
+        ui.add(
+            DragValue::new(&mut clouds.noise_scale.z)
+                .speed(1e-5)
+                .prefix("Z "),
         );
     });
 }

@@ -151,16 +151,34 @@ impl Render {
         f: impl FnOnce(&mut RenderPass<'static>),
     ) {
         let surface = match self.surface.get_current_texture() {
-            CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
-            CurrentSurfaceTexture::Suboptimal(surface_texture) => surface_texture,
-            CurrentSurfaceTexture::Timeout => return,
-            CurrentSurfaceTexture::Occluded => return,
-            CurrentSurfaceTexture::Outdated => {
+            CurrentSurfaceTexture::Success(surface_texture) => Ok(surface_texture),
+            CurrentSurfaceTexture::Suboptimal(surface_texture) => Ok(surface_texture),
+            config @ CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
+                Err(config)
+            }
+            skip @ (CurrentSurfaceTexture::Timeout
+            | CurrentSurfaceTexture::Occluded
+            | CurrentSurfaceTexture::Lost
+            | CurrentSurfaceTexture::Validation) => Err(skip),
+        };
+
+        let surface = match surface {
+            Ok(surface) => surface,
+            Err(err) => {
+                log::warn!("{err:?}");
+                if overlay.has_content() {
+                    let mut encoder =
+                        self.device
+                            .create_command_encoder(&CommandEncoderDescriptor {
+                                label: Some("main_encoder"),
+                            });
+
+                    overlay.prepare(&self.device, &self.queue, &mut encoder);
+                    self.queue.submit([encoder.finish()]);
+                }
                 return;
             }
-            CurrentSurfaceTexture::Lost => return,
-            CurrentSurfaceTexture::Validation => return,
         };
 
         let msaa_view = self

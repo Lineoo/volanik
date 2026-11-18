@@ -130,6 +130,7 @@ impl Control {
         if input.z {
             self.cycle.time = self.cycle.time.saturating_sub(dt * 100);
         }
+        self.clouds.noise_offset.x += dt.as_secs_f32() * 100.0;
         if !self.cycle.time_paused {
             let scaled = dt.mul_f32(self.cycle.time_scale);
             self.cycle.time = self.cycle.time.saturating_add(scaled);
