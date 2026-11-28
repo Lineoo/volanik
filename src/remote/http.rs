@@ -1,18 +1,24 @@
-//! A tiny HTTP/1.1 + JSON server for the remote-control API.
+//! HTTP/JSON server for the remote-control API, built on axum.
 //!
-//! This intentionally uses only `std` networking and `serde_json`: the app
-//! should not pull in an async runtime just to expose a local control socket.
+//! Handlers block on the UI thread's reply channels, so each request runs on
+//! the blocking pool and never stalls the async runtime.
 
 use std::{
     collections::HashMap,
-    io::{Read, Write},
-    net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
-    thread,
     time::Duration,
 };
 
+use axum::{
+    Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderValue, Method, StatusCode, Uri, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{MethodRouter, get, post},
+};
 use serde_json::{Value, json};
 
 use super::{
@@ -20,224 +26,164 @@ use super::{
     UiReply, UiRequest, UiValue,
 };
 
-const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const TREE_WAIT: Duration = Duration::from_secs(2);
 
-pub(crate) fn serve(listener: TcpListener, shared: Arc<Shared>) {
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let shared = Arc::clone(&shared);
-                let _ = thread::Builder::new()
-                    .name("volanik-remote-http".to_owned())
-                    .spawn(move || handle_connection(stream, shared));
-            }
-            Err(error) => log::warn!("remote: failed to accept connection: {error}"),
-        }
-    }
-}
-
-fn handle_connection(mut stream: TcpStream, shared: Arc<Shared>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-
-    let response = match read_request(&mut stream) {
-        Ok(request) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            route(&request, &shared)
-        })) {
-            Ok(response) => response,
-            Err(_) => error_response(500, "internal_error", "request handler panicked"),
-        },
-        Err((status, message)) => error_response(status, "bad_request", message),
-    };
-
-    if let Err(error) = write_response(&mut stream, &response) {
-        log::debug!("remote: failed to write response: {error}");
-    }
-}
-
-struct Request {
-    method: String,
-    path: String,
-    query: HashMap<String, String>,
-    body: Vec<u8>,
-}
-
-struct Response {
-    status: u16,
-    body: Vec<u8>,
-}
-
-fn read_request(stream: &mut TcpStream) -> Result<Request, (u16, String)> {
-    let mut data = Vec::new();
-    let mut chunk = [0u8; 8192];
-
-    let header_end = loop {
-        if data.len() > MAX_HEADER_BYTES {
-            return Err((431, "request headers too large".to_owned()));
-        }
-        let read = stream
-            .read(&mut chunk)
-            .map_err(|error| (400, format!("failed to read request: {error}")))?;
-        if read == 0 {
-            return Err((400, "connection closed before request headers".to_owned()));
-        }
-        data.extend_from_slice(&chunk[..read]);
-        if let Some(position) = find_bytes(&data, b"\r\n\r\n") {
-            break position;
+pub(crate) fn serve(listener: std::net::TcpListener, shared: Arc<Shared>) {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_io()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log::error!("remote: failed to start the async runtime: {error}");
+            return;
         }
     };
+    if let Err(error) = runtime.block_on(serve_async(listener, shared)) {
+        log::error!("remote: server stopped: {error}");
+    }
+}
 
-    let head = String::from_utf8_lossy(&data[..header_end]);
-    let mut lines = head.split("\r\n");
-    let request_line = lines
-        .next()
-        .ok_or_else(|| (400, "missing request line".to_owned()))?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts
-        .next()
-        .ok_or_else(|| (400, "missing HTTP method".to_owned()))?
-        .to_ascii_uppercase();
-    let target = parts
-        .next()
-        .ok_or_else(|| (400, "missing request target".to_owned()))?;
+async fn serve_async(listener: std::net::TcpListener, shared: Arc<Shared>) -> std::io::Result<()> {
+    listener.set_nonblocking(true)?;
+    let listener = tokio::net::TcpListener::from_std(listener)?;
+    axum::serve(listener, router(shared)).await
+}
 
-    let mut content_length = 0usize;
-    for line in lines {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        if name.eq_ignore_ascii_case("content-length") {
-            content_length = value.trim().parse::<usize>().map_err(|_| {
-                (
-                    400,
-                    format!("invalid Content-Length header: {:?}", value.trim()),
-                )
-            })?;
+fn router(shared: Arc<Shared>) -> Router {
+    // The old handler accepted trailing slashes; route both spellings.
+    fn add<S>(router: Router<S>, path: &str, method: MethodRouter<S>) -> Router<S>
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        let router = router.route(path, method.clone());
+        if path == "/" {
+            router
+        } else {
+            router.route(&format!("{path}/"), method)
         }
     }
-    if content_length > MAX_BODY_BYTES {
-        return Err((413, "request body too large".to_owned()));
-    }
 
-    let mut body = data[(header_end + 4)..].to_vec();
-    while body.len() < content_length {
-        let read = stream
-            .read(&mut chunk)
-            .map_err(|error| (400, format!("failed to read request body: {error}")))?;
-        if read == 0 {
-            return Err((400, "connection closed before request body".to_owned()));
-        }
-        body.extend_from_slice(&chunk[..read]);
-    }
-    body.truncate(content_length);
-
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    // Absolute-form targets (as used by proxies) are not supported, but
-    // stripping a scheme authority keeps them usable.
-    let path = if let Some(rest) = path.strip_prefix("http://") {
-        rest.find('/').map(|index| &rest[index..]).unwrap_or("/")
-    } else if let Some(rest) = path.strip_prefix("https://") {
-        rest.find('/').map(|index| &rest[index..]).unwrap_or("/")
-    } else {
-        path
-    };
-
-    Ok(Request {
-        method,
-        path: path.trim_end_matches('/').to_owned(),
-        query: parse_query(query),
-        body,
+    let gated = [
+        ("/tree", get(tree)),
+        ("/action", post(action)),
+        ("/ui", post(action)),
+        ("/command", post(action)),
+        ("/export", post(export)),
+        ("/screenshot", post(export)),
+        ("/frame/export", post(export)),
+    ]
+    .into_iter()
+    .fold(Router::new(), |router, (path, method)| {
+        add(router, path, method)
     })
+    .layer(middleware::from_fn_with_state(
+        Arc::clone(&shared),
+        require_confirmed,
+    ));
+
+    let public = [
+        ("/", get(help)),
+        ("/help", get(help)),
+        ("/health", get(health)),
+    ]
+    .into_iter()
+    .fold(Router::new(), |router, (path, method)| {
+        add(router, path, method)
+    });
+
+    public
+        .merge(gated)
+        .fallback(fallback)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn(cors))
+        .with_state(shared)
 }
 
-fn write_response(stream: &mut TcpStream, response: &Response) -> std::io::Result<()> {
-    let head = format!(
-        "HTTP/1.1 {} {}\r\n\
-         Content-Type: application/json; charset=utf-8\r\n\
-         Content-Length: {}\r\n\
-         Connection: close\r\n\
-         Cache-Control: no-store\r\n\
-         Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-         Access-Control-Allow-Headers: Content-Type\r\n\
-         \r\n",
-        response.status,
-        reason(response.status),
-        response.body.len(),
+async fn cors(request: Request, next: Next) -> Response {
+    // Answer preflight requests before routing or confirmation checks.
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
     );
-    stream.write_all(head.as_bytes())?;
-    if !response.body.is_empty() {
-        stream.write_all(&response.body)?;
-    }
-    stream.flush()
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Content-Type"),
+    );
+    response
 }
 
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        204 => "No Content",
-        400 => "Bad Request",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        409 => "Conflict",
-        413 => "Payload Too Large",
-        431 => "Request Header Fields Too Large",
-        500 => "Internal Server Error",
-        503 => "Service Unavailable",
-        504 => "Gateway Timeout",
-        _ => "Unknown",
-    }
-}
-
-fn route(request: &Request, shared: &Shared) -> Response {
-    if request.method == "OPTIONS" {
-        return Response {
-            status: 204,
-            body: Vec::new(),
-        };
-    }
-    if request.method == "GET" && (request.path.is_empty() || request.path == "/help") {
-        return help(shared);
-    }
-    if request.method == "GET" && request.path == "/health" {
-        return health(shared);
-    }
+async fn require_confirmed(
+    State(shared): State<Arc<Shared>>,
+    request: Request,
+    next: Next,
+) -> Response {
     if !shared.ensure_active() {
         return error_response(
-            403,
+            StatusCode::FORBIDDEN,
             "unconfirmed",
             "remote control is not confirmed; call GET /health once first",
         );
     }
+    next.run(request).await
+}
 
-    match request.method.as_str() {
-        "GET" if request.path == "/tree" => tree(request, shared),
-        "POST"
-            if request.path == "/action" || request.path == "/ui" || request.path == "/command" =>
-        {
-            action(request, shared)
-        }
-        "POST"
-            if request.path == "/export"
-                || request.path == "/screenshot"
-                || request.path == "/frame/export" =>
-        {
-            export(request, shared)
-        }
-        _ => error_response(
-            404,
-            "not_found",
-            "unknown endpoint; GET / for the API description",
+async fn fallback() -> Response {
+    error_response(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "unknown endpoint; GET / for the API description",
+    )
+}
+
+/// Run a blocking handler body on the blocking pool.
+async fn blocking(f: impl FnOnce() -> Response + Send + 'static) -> Response {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(response) => response,
+        Err(error) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            format!("request handler panicked: {error}"),
         ),
     }
 }
 
-fn help(shared: &Shared) -> Response {
+async fn help(State(shared): State<Arc<Shared>>) -> Response {
+    blocking(move || help_response(&shared)).await
+}
+
+async fn health(State(shared): State<Arc<Shared>>) -> Response {
+    blocking(move || health_response(&shared)).await
+}
+
+async fn tree(State(shared): State<Arc<Shared>>, uri: Uri) -> Response {
+    let params = parse_query(uri.query().unwrap_or_default());
+    blocking(move || tree_response(&shared, &params)).await
+}
+
+async fn action(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+    blocking(move || action_response(&shared, &body)).await
+}
+
+async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+    blocking(move || export_response(&shared, &body)).await
+}
+
+fn help_response(shared: &Shared) -> Response {
     json_response(
-        200,
+        StatusCode::OK,
         json!({
             "ok": true,
             "name": "volanik remote",
@@ -270,11 +216,11 @@ fn help(shared: &Shared) -> Response {
     )
 }
 
-fn health(shared: &Shared) -> Response {
+fn health_response(shared: &Shared) -> Response {
     shared.confirm();
     let tree = shared.tree();
     json_response(
-        200,
+        StatusCode::OK,
         json!({
             "ok": true,
             "confirmed": shared.is_confirmed(),
@@ -288,35 +234,39 @@ fn health(shared: &Shared) -> Response {
     )
 }
 
-fn tree(request: &Request, shared: &Shared) -> Response {
+fn tree_response(shared: &Shared, params: &HashMap<String, String>) -> Response {
     let Some(tree) = shared.wait_tree(TREE_WAIT) else {
         return error_response(
-            503,
+            StatusCode::SERVICE_UNAVAILABLE,
             "tree_unavailable",
             "the UI tree is not ready yet; is the window visible?",
         );
     };
 
-    let query = match query_from_params(&request.query) {
+    let query = match query_from_params(params) {
         Ok(query) => query,
-        Err(message) => return error_response(400, "invalid_query", message),
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_query", message),
     };
 
-    json_response(200, tree.to_json(&query))
+    json_response(StatusCode::OK, tree.to_json(&query))
 }
 
-fn action(request: &Request, shared: &Shared) -> Response {
-    let body = match parse_json_body(&request.body) {
+fn action_response(shared: &Shared, body: &[u8]) -> Response {
+    let body = match parse_json_body(body) {
         Ok(body) => body,
-        Err(message) => return error_response(400, "invalid_json", message),
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
     };
 
     let Some(action_name) = body.get("action").and_then(Value::as_str) else {
-        return error_response(400, "missing_action", "body needs an \"action\" string");
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "missing_action",
+            "body needs an \"action\" string",
+        );
     };
     let Some(action) = UiAction::parse(action_name) else {
         return error_response(
-            400,
+            StatusCode::BAD_REQUEST,
             "unknown_action",
             format!(
                 "unknown action {action_name:?}; expected one of: click, focus, blur, set_value, increment, decrement, show, hide, toggle"
@@ -327,14 +277,14 @@ fn action(request: &Request, shared: &Shared) -> Response {
     if action.is_visibility() {
         let (tx, rx) = mpsc::channel();
         if let Err(message) = shared.enqueue_ui(UiRequest::new(action, None, None, tx)) {
-            return error_response(503, "unavailable", message);
+            return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
         }
         return wait_ui(rx, action);
     }
 
     let Some(tree) = shared.wait_tree(TREE_WAIT) else {
         return error_response(
-            503,
+            StatusCode::SERVICE_UNAVAILABLE,
             "tree_unavailable",
             "the UI tree is not ready yet; is the window visible?",
         );
@@ -342,11 +292,13 @@ fn action(request: &Request, shared: &Shared) -> Response {
 
     let query = match target_query(&body) {
         Ok(query) => query,
-        Err(message) => return error_response(400, "invalid_target", message),
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_target", message),
     };
     let node = match tree.resolve_for(&query, action.capability()) {
         Ok(node) => node,
-        Err(message) => return error_response(404, "target_not_found", message),
+        Err(message) => {
+            return error_response(StatusCode::NOT_FOUND, "target_not_found", message);
+        }
     };
 
     if let Some(capability) = action.capability()
@@ -356,7 +308,7 @@ fn action(request: &Request, shared: &Shared) -> Response {
             .any(|candidate| candidate.eq_ignore_ascii_case(capability))
     {
         return error_response(
-            400,
+            StatusCode::BAD_REQUEST,
             "unsupported_action",
             format!(
                 "node {} ({}) does not support {capability}; supported actions: [{}]",
@@ -370,14 +322,16 @@ fn action(request: &Request, shared: &Shared) -> Response {
     let value = match action {
         UiAction::SetValue => match parse_ui_value(&body, node) {
             Ok(value) => Some(value),
-            Err(message) => return error_response(400, "invalid_value", message),
+            Err(message) => {
+                return error_response(StatusCode::BAD_REQUEST, "invalid_value", message);
+            }
         },
         _ => None,
     };
 
     let (tx, rx) = mpsc::channel();
     if let Err(message) = shared.enqueue_ui(UiRequest::new(action, Some(node.id), value, tx)) {
-        return error_response(503, "unavailable", message);
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
     }
     wait_ui(rx, action)
 }
@@ -385,7 +339,7 @@ fn action(request: &Request, shared: &Shared) -> Response {
 fn wait_ui(receiver: mpsc::Receiver<Result<UiReply, String>>, action: UiAction) -> Response {
     match receiver.recv_timeout(UI_REPLY_TIMEOUT) {
         Ok(Ok(reply)) => json_response(
-            200,
+            StatusCode::OK,
             json!({
                 "ok": true,
                 "action": action.as_str(),
@@ -393,25 +347,27 @@ fn wait_ui(receiver: mpsc::Receiver<Result<UiReply, String>>, action: UiAction) 
                 "node": reply.node.as_ref().map(UiNode::to_json),
             }),
         ),
-        Ok(Err(message)) => error_response(409, "action_failed", message),
+        Ok(Err(message)) => error_response(StatusCode::CONFLICT, "action_failed", message),
         Err(mpsc::RecvTimeoutError::Timeout) => error_response(
-            504,
+            StatusCode::GATEWAY_TIMEOUT,
             "timeout",
             format!(
                 "the UI did not handle the action within {:.1}s",
                 UI_REPLY_TIMEOUT.as_secs_f32()
             ),
         ),
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            error_response(500, "channel_closed", "the UI thread is shutting down")
-        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "channel_closed",
+            "the UI thread is shutting down",
+        ),
     }
 }
 
-fn export(request: &Request, shared: &Shared) -> Response {
-    let body = match parse_json_body(&request.body) {
+fn export_response(shared: &Shared, body: &[u8]) -> Response {
+    let body = match parse_json_body(body) {
         Ok(body) => body,
-        Err(message) => return error_response(400, "invalid_json", message),
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
     };
 
     let Some(raw_path) = body
@@ -420,24 +376,28 @@ fn export(request: &Request, shared: &Shared) -> Response {
         .and_then(Value::as_str)
     else {
         return error_response(
-            400,
+            StatusCode::BAD_REQUEST,
             "missing_path",
             "body needs a \"path\" string, e.g. {\"path\":\"/tmp/volanik.png\"}",
         );
     };
     if raw_path.trim().is_empty() {
-        return error_response(400, "missing_path", "\"path\" must not be empty");
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "missing_path",
+            "\"path\" must not be empty",
+        );
     }
 
     let path = absolute_path(expand_home(raw_path.trim()));
     let (tx, rx) = mpsc::channel();
     if let Err(message) = shared.enqueue_export(ExportRequest::new(path, tx)) {
-        return error_response(503, "unavailable", message);
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
     }
 
     match rx.recv_timeout(EXPORT_REPLY_TIMEOUT) {
         Ok(Ok(reply)) => json_response(
-            200,
+            StatusCode::OK,
             json!({
                 "ok": true,
                 "format": "png",
@@ -446,18 +406,22 @@ fn export(request: &Request, shared: &Shared) -> Response {
                 "height": reply.height,
             }),
         ),
-        Ok(Err(message)) => error_response(500, "export_failed", message),
+        Ok(Err(message)) => {
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "export_failed", message)
+        }
         Err(mpsc::RecvTimeoutError::Timeout) => error_response(
-            504,
+            StatusCode::GATEWAY_TIMEOUT,
             "timeout",
             format!(
                 "no frame was exported within {:.1}s; the window may be occluded or minimized",
                 EXPORT_REPLY_TIMEOUT.as_secs_f32()
             ),
         ),
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            error_response(500, "channel_closed", "the renderer is shutting down")
-        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "channel_closed",
+            "the renderer is shutting down",
+        ),
     }
 }
 
@@ -711,12 +675,6 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
 fn expand_home(path: &str) -> PathBuf {
     if let Some(rest) = path.strip_prefix("~/")
         && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
@@ -736,17 +694,16 @@ fn absolute_path(path: PathBuf) -> PathBuf {
     }
 }
 
-fn json_response(status: u16, value: Value) -> Response {
-    Response {
+fn json_response(status: StatusCode, value: Value) -> Response {
+    (
         status,
-        body: serde_json::to_vec(&value).unwrap_or_else(|_| {
-            br#"{"ok":false,"error":{"code":"serialize_failed","message":"failed to encode JSON"}}"#
-                .to_vec()
-        }),
-    }
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::Json(value),
+    )
+        .into_response()
 }
 
-fn error_response(status: u16, code: &str, message: impl Into<String>) -> Response {
+fn error_response(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     json_response(
         status,
         json!({
@@ -757,4 +714,90 @@ fn error_response(status: u16, code: &str, message: impl Into<String>) -> Respon
             }
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpListener, TcpStream};
+    use std::sync::{Condvar, Mutex};
+    use std::time::Instant;
+
+    fn test_shared() -> Arc<Shared> {
+        let (ui_tx, _ui_rx) = mpsc::channel();
+        let (export_tx, _export_rx) = mpsc::channel();
+        Arc::new(Shared {
+            state: Mutex::new(super::super::RemoteState::default()),
+            ready: Condvar::new(),
+            ui_tx,
+            export_tx,
+            proxy: None,
+            started: Instant::now(),
+        })
+    }
+
+    fn request(addr: SocketAddr, raw: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        stream.write_all(raw.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let status = response.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let body = response.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
+        (status, body)
+    }
+
+    #[test]
+    fn routes_respond() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || serve(listener, test_shared()));
+        while TcpStream::connect(addr).is_err() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let get = |path: &str| {
+            request(
+                addr,
+                &format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"),
+            )
+        };
+
+        let (status, body) = get("/health");
+        assert_eq!(status, 200, "{body}");
+
+        let (status, body) = get("/");
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("volanik remote"));
+
+        let (status, body) = get("/tree/");
+        assert_eq!(status, 503, "{body}");
+        assert!(body.contains("tree_unavailable"));
+
+        let (status, _) = get("/nope");
+        assert_eq!(status, 404);
+
+        let (status, _) = request(
+            addr,
+            "OPTIONS /tree HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(status, 204);
+
+        let (status, body) = request(
+            addr,
+            "POST /action HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+        );
+        assert_eq!(status, 400, "{body}");
+        assert!(body.contains("missing_action"));
+
+        let (status, body) = request(
+            addr,
+            "POST /export HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno",
+        );
+        assert_eq!(status, 400, "{body}");
+        assert!(body.contains("invalid_json"));
+    }
 }
