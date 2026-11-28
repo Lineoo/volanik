@@ -219,6 +219,7 @@ async fn serve_main(shared: Arc<Shared>) -> std::io::Result<()> {
         .route("/export", post(export))
         .route("/control", get(get_control).put(put_control))
         .route("/overlay", get(get_overlay).put(put_overlay))
+        .route("/reload", post(reload))
         .layer(middleware::from_fn_with_state(shared.clone(), gate));
     let router = public
         .merge(gated)
@@ -286,14 +287,16 @@ async fn help(State(shared): State<Arc<Shared>>) -> Response {
                 "PUT /control": "replace the control state with the posted JSON",
                 "GET /overlay": "return whether the debug overlay is visible",
                 "PUT /overlay": "show or hide the debug overlay: {visible}",
-                "POST /export": "render the current frame to a PNG: {path}"
+                "POST /export": "render the current frame to a PNG: {path}",
+                "POST /reload": "reload and rebuild all shaders (debug only)"
             },
             "examples": [
                 "curl http://127.0.0.1:27182/health",
                 "curl http://127.0.0.1:27182/control",
                 "curl -X PUT http://127.0.0.1:27182/control -d @control.json",
                 "curl -X PUT http://127.0.0.1:27182/overlay -d '{\"visible\":false}'",
-                "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/headless/volanik.png\"}'"
+                "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/headless/volanik.png\"}'",
+                "curl -X POST http://127.0.0.1:27182/reload"
             ]
         }),
     )
@@ -485,6 +488,21 @@ async fn put_overlay(State(shared): State<Arc<Shared>>, body: Bytes) -> Response
             json!({
                 "ok": true,
                 "visible": volanik.overlay.is_visible(),
+            }),
+        )
+    })
+    .await
+}
+
+async fn reload(State(shared): State<Arc<Shared>>) -> Response {
+    dispatch(shared, move |volanik| {
+        let options = volanik.render.options_creation();
+        volanik.skybox.reload(options);
+        volanik.terrain.reload(options);
+        json_response(
+            StatusCode::OK,
+            json!({
+                "ok": true,
             }),
         )
     })
