@@ -18,7 +18,7 @@ use winit::{
 
 use crate::{
     control::{Camera, Character, Control, Cycle},
-    remote::{Remote, UiAction, UiTree},
+    remote::Remote,
     render::Render,
     skybox::{CloudsUniform, Skybox},
 };
@@ -60,7 +60,6 @@ pub struct Overlay {
     started: Instant,
     last_frame: Instant,
     stats: FrameStats,
-    frame: u64,
 }
 
 impl Overlay {
@@ -68,9 +67,6 @@ impl Overlay {
         let context = Context::default();
         install_fonts(&context);
         context.set_visuals(Visuals::dark());
-        // Generate the accesskit tree every frame; the remote-control API
-        // reads it to expose the egui widget tree.
-        context.enable_accesskit();
 
         let renderer = Renderer::new(device, format, RendererOptions::default());
         let raw_input = fresh_raw_input(pixels_per_point);
@@ -98,7 +94,6 @@ impl Overlay {
                 fps: 0.0,
                 frame_ms: 0.0,
             },
-            frame: 0,
         }
     }
 
@@ -302,43 +297,13 @@ impl Overlay {
         render: &mut Render,
     ) {
         self.tick();
-        self.frame = self.frame.wrapping_add(1);
 
         let options = render.options_update();
         let size = [options.size.width.max(1), options.size.height.max(1)];
         let native_ppp = self.native_pixels_per_point;
         let ppp = self.pixels_per_point;
 
-        let mut node_requests = Vec::new();
-        let mut visibility_requests = Vec::new();
-        for request in remote.take_ui_requests() {
-            match request.action {
-                UiAction::Show => {
-                    self.set_visible(true);
-                    visibility_requests.push(request);
-                }
-                UiAction::Hide => {
-                    self.set_visible(false);
-                    visibility_requests.push(request);
-                }
-                UiAction::Toggle => {
-                    self.toggle_visible();
-                    visibility_requests.push(request);
-                }
-                _ => node_requests.push(request),
-            }
-        }
-
         if !self.visible {
-            let tree = UiTree::hidden(self.frame, size, ppp);
-            remote.set_tree(tree.clone());
-            for request in node_requests {
-                request
-                    .fail("the debug overlay is hidden; use action \"show\" or \"toggle\" first");
-            }
-            for request in visibility_requests {
-                request.respond(tree.frame, None);
-            }
             return;
         }
 
@@ -359,42 +324,6 @@ impl Overlay {
             viewport.focused = Some(self.focused);
         }
 
-        // Queue accesskit action requests for this frame. egui consumes them
-        // while it builds the widgets.
-        let mut pending = Vec::with_capacity(node_requests.len());
-        for request in node_requests {
-            // Accesskit/egui 0.37 only consumes Click, SetValue, Increment,
-            // Decrement and scrolling. Focus and blur are applied directly
-            // through egui's focus memory.
-            match (request.action, request.target()) {
-                (UiAction::Focus, Some(target)) => {
-                    // The id came from egui's own `Id::value` via accesskit.
-                    let id = unsafe { Id::from_high_entropy_bits(target) };
-                    self.context.memory_mut(|memory| memory.request_focus(id));
-                    pending.push(request);
-                }
-                (UiAction::Blur, Some(target)) => {
-                    let id = unsafe { Id::from_high_entropy_bits(target) };
-                    self.context.memory_mut(|memory| {
-                        if memory.focused() == Some(id) {
-                            memory.surrender_focus(id);
-                        }
-                    });
-                    pending.push(request);
-                }
-                (_, None) => request.fail("this action does not target a UI node"),
-                _ => match request.to_event() {
-                    Some(event) => {
-                        self.raw_input
-                            .events
-                            .push(Event::AccessKitActionRequest(event));
-                        pending.push(request);
-                    }
-                    None => request.fail("this action does not target a UI node"),
-                },
-            }
-        }
-
         let input = std::mem::take(&mut self.raw_input);
         let mut open = self.visible;
         let panel_info = PanelInfo {
@@ -404,7 +333,7 @@ impl Overlay {
             remote: remote.active(),
         };
 
-        let mut output = self.context.run_ui(input, |ui| {
+        let output = self.context.run_ui(input, |ui| {
             Window::new("Volanik")
                 .open(&mut open)
                 .default_pos([12.0, 12.0])
@@ -418,8 +347,6 @@ impl Overlay {
 
         self.visible = open;
 
-        let update = output.platform_output.accesskit_update.take();
-
         let FullOutput {
             textures_delta,
             shapes,
@@ -432,26 +359,6 @@ impl Overlay {
         self.paint_jobs = self.context.tessellate(shapes, pixels_per_point);
         self.textures_delta = textures_delta;
         self.raw_input = fresh_raw_input(native_ppp);
-
-        let tree = match update {
-            Some(update) => UiTree::from_accesskit(
-                self.frame,
-                self.visible,
-                size,
-                self.pixels_per_point,
-                update,
-            ),
-            None => UiTree::empty(self.frame, self.visible, size, self.pixels_per_point),
-        };
-        remote.set_tree(tree.clone());
-
-        for request in pending {
-            let node = request.target().and_then(|id| tree.node(id)).cloned();
-            request.respond(tree.frame, node);
-        }
-        for request in visibility_requests {
-            request.respond(tree.frame, None);
-        }
     }
 
     fn tick(&mut self) {
