@@ -8,7 +8,7 @@ use crate::{
     window::Input,
 };
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Control {
     pub character: Character,
     pub camera: Camera,
@@ -16,10 +16,12 @@ pub struct Control {
     pub clouds: CloudsUniform,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Character {
     pub speed: f32,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     pub translation: Vec3,
     pub yaw: f32,
@@ -28,6 +30,7 @@ pub struct Camera {
     pub fov: f32,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cycle {
     pub time: Duration,
     pub time_paused: bool,

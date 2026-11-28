@@ -6,76 +6,62 @@
 //! The server listens on `127.0.0.1:27182` by default. Set
 //! `VOLANIK_REMOTE_ADDR` to listen elsewhere, e.g. `0.0.0.0:27182`.
 
-mod http;
-
 use std::{
-    net::{TcpListener, ToSocketAddrs},
-    path::PathBuf,
+    net::ToSocketAddrs,
+    path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread,
     time::{Duration, Instant},
 };
 
+use axum::{
+    Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
 use winit::event_loop::EventLoopProxy;
 
-pub const DEFAULT_ADDR: &str = "127.0.0.1:27182";
-/// How long an HTTP request waits for a frame to be rendered and written.
-pub const EXPORT_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+use crate::{Volanik, control::Control};
 
-/// A cheap, cloneable handle to the remote-control server.
-#[derive(Clone)]
+const DEFAULT_ADDR: &str = "127.0.0.1:27182";
+
+/// How long an HTTP request waits for a frame to be rendered and written.
+const EXPORT_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+
+/// The remote-control server.
 pub struct Remote {
     shared: Arc<Shared>,
-    export_rx: Arc<Mutex<Receiver<ExportRequest>>>,
+    rx: tokio::sync::mpsc::Receiver<Messenger>,
+    export_rx: Receiver<ExportRequest>,
 }
 
-pub(crate) struct Shared {
-    pub(crate) state: Mutex<RemoteState>,
-    pub(crate) export_tx: Sender<ExportRequest>,
-    pub(crate) proxy: Option<EventLoopProxy>,
-    pub(crate) started: Instant,
-}
-
-#[derive(Default)]
-pub(crate) struct RemoteState {
-    /// The first remote confirmation (`GET /health`) happened.
-    confirmed: bool,
-    /// The app is in on-demand remote mode. F7 clears this.
-    active: bool,
+struct Shared {
+    active: AtomicBool,
+    tx: tokio::sync::mpsc::Sender<Messenger>,
+    export_tx: Sender<ExportRequest>,
+    proxy: Option<EventLoopProxy>,
+    started: Instant,
 }
 
 impl Remote {
     /// Bind the HTTP server and start accepting connections.
     pub fn start(proxy: EventLoopProxy) -> std::io::Result<Self> {
-        let configured = std::env::var("VOLANIK_REMOTE_ADDR")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_ADDR.to_owned());
-        let address = configured
-            .to_socket_addrs()
-            .map_err(|error| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("invalid VOLANIK_REMOTE_ADDR {configured:?}: {error}"),
-                )
-            })?
-            .next()
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("VOLANIK_REMOTE_ADDR {configured:?} resolved to no address"),
-                )
-            })?;
-
-        let listener = TcpListener::bind(address)?;
-        let local_addr = listener.local_addr()?;
-
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
         let (export_tx, export_rx) = mpsc::channel();
         let shared = Arc::new(Shared {
-            state: Mutex::new(RemoteState::default()),
+            active: AtomicBool::new(false),
+            tx,
             export_tx,
             proxy: Some(proxy),
             started: Instant::now(),
@@ -84,38 +70,40 @@ impl Remote {
         let server = Arc::clone(&shared);
         thread::Builder::new()
             .name("volanik-remote".to_owned())
-            .spawn(move || http::serve(listener, server))?;
-
-        log::info!("remote control listening on http://{local_addr}");
+            .spawn(move || serve(server))?;
 
         Ok(Self {
             shared,
-            export_rx: Arc::new(Mutex::new(export_rx)),
+            rx,
+            export_rx,
         })
     }
 
     /// A handle with no server attached, used when binding fails.
     pub fn disabled() -> Self {
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
         let (export_tx, export_rx) = mpsc::channel();
         Self {
             shared: Arc::new(Shared {
-                state: Mutex::new(RemoteState::default()),
+                active: AtomicBool::new(false),
+                tx,
                 export_tx,
                 proxy: None,
                 started: Instant::now(),
             }),
-            export_rx: Arc::new(Mutex::new(export_rx)),
+            rx,
+            export_rx,
         }
+    }
+
+    pub fn take(&mut self) -> Vec<Messenger> {
+        self.rx.try_recv().into_iter().collect::<Vec<_>>()
     }
 
     /// Take all queued frame-export requests, rejecting ones that waited too long.
     pub fn take_export_requests(&self) -> Vec<ExportRequest> {
-        let rx = self
-            .export_rx
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
         let mut out = Vec::new();
-        while let Ok(request) = rx.try_recv() {
+        while let Ok(request) = self.export_rx.try_recv() {
             if request.created.elapsed() > EXPORT_REPLY_TIMEOUT {
                 request.fail("request expired before a frame could be exported");
             } else {
@@ -125,25 +113,32 @@ impl Remote {
         out
     }
 
-    /// Is the app currently in on-demand remote mode?
-    pub fn active(&self) -> bool {
-        self.shared.shared_state().active
+    pub fn is_active(&self) -> bool {
+        self.shared.is_active()
     }
 
-    /// Leave remote mode (F7). The next remote request enters it again.
     pub fn deactivate(&self) {
-        self.shared.shared_state().active = false;
+        self.shared.deactivate();
     }
 }
 
 impl Shared {
-    pub(crate) fn wake(&self) {
+    fn wake(&self) {
         if let Some(proxy) = &self.proxy {
             proxy.wake_up();
         }
     }
 
-    pub(crate) fn enqueue_export(&self, request: ExportRequest) -> Result<(), String> {
+    async fn enqueue(&self, msg: Messenger) -> Result<(), String> {
+        self.tx
+            .send(msg)
+            .await
+            .map_err(|_| "remote control is shutting down".to_owned())?;
+        self.wake();
+        Ok(())
+    }
+
+    fn enqueue_export(&self, request: ExportRequest) -> Result<(), String> {
         self.export_tx
             .send(request)
             .map_err(|_| "remote control is shutting down".to_owned())?;
@@ -151,87 +146,432 @@ impl Shared {
         Ok(())
     }
 
-    /// First contact (`GET /health`): confirm remote control and turn on
-    /// on-demand rendering.
-    pub(crate) fn confirm(&self) {
-        let mut state = self.shared_state();
-        let changed = !state.confirmed || !state.active;
-        state.confirmed = true;
-        state.active = true;
-        drop(state);
-        if changed {
+    fn activate(&self) {
+        if !self.active.swap(true, Ordering::AcqRel) {
             self.wake();
         }
     }
 
-    /// Every non-health remote request enters (or stays in) remote mode.
-    pub(crate) fn ensure_active(&self) -> bool {
-        let mut state = self.shared_state();
-        if !state.confirmed {
-            return false;
-        }
-        let changed = !state.active;
-        state.active = true;
-        drop(state);
-        if changed {
+    fn deactivate(&self) {
+        if self.active.swap(false, Ordering::AcqRel) {
             self.wake();
         }
-        true
     }
 
-    pub(crate) fn is_confirmed(&self) -> bool {
-        self.shared_state().confirmed
+    fn is_active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
     }
 
-    pub(crate) fn is_active(&self) -> bool {
-        self.shared_state().active
-    }
-
-    pub(crate) fn uptime(&self) -> Duration {
+    fn uptime(&self) -> Duration {
         self.started.elapsed()
     }
+}
 
-    fn shared_state(&self) -> std::sync::MutexGuard<'_, RemoteState> {
-        self.state.lock().unwrap_or_else(|error| error.into_inner())
+fn serve(shared: Arc<Shared>) {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_io()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log::error!("remote: failed to start the async runtime: {error}");
+            return;
+        }
+    };
+
+    if let Err(error) = runtime.block_on(serve_main(shared)) {
+        log::error!("remote: server stopped: {error}");
+    }
+}
+
+async fn serve_main(shared: Arc<Shared>) -> std::io::Result<()> {
+    let configured = std::env::var("VOLANIK_REMOTE_ADDR")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_ADDR.to_owned());
+    let address = configured
+        .to_socket_addrs()
+        .map_err(|error| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("invalid VOLANIK_REMOTE_ADDR {configured:?}: {error}"),
+            )
+        })?
+        .next()
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("VOLANIK_REMOTE_ADDR {configured:?} resolved to no address"),
+            )
+        })?;
+
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    let local_addr = listener.local_addr()?;
+
+    log::info!("remote control listening on http://{local_addr}");
+
+    let public = Router::new()
+        .route("/", get(help))
+        .route("/help", get(help))
+        .route("/health", get(health));
+    let gated = Router::new()
+        .route("/export", post(export))
+        .route("/control", get(get_control).put(put_control))
+        .route("/overlay", get(get_overlay).put(put_overlay))
+        .layer(middleware::from_fn_with_state(shared.clone(), gate));
+    let router = public
+        .merge(gated)
+        .fallback(fallback)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn(cors))
+        .with_state(shared);
+    axum::serve(listener, router).await
+}
+
+async fn cors(request: Request, next: Next) -> Response {
+    // Answer preflight requests before routing or confirmation checks.
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, PUT, POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Content-Type"),
+    );
+    response
+}
+
+async fn gate(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
+    if !shared.is_active() {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "inactive",
+            "remote control is not activated; call GET /health once first",
+        );
+    }
+    next.run(request).await
+}
+
+async fn fallback() -> Response {
+    error_response(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "unknown endpoint; GET / for the API description",
+    )
+}
+
+async fn help(State(shared): State<Arc<Shared>>) -> Response {
+    json_response(
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "name": "volanik remote",
+            "version": env!("CARGO_PKG_VERSION"),
+            "active": shared.is_active(),
+            "uptime": shared.uptime().as_secs_f64(),
+            "endpoints": {
+                "GET /health": "activate remote control (first call) and report status",
+                "GET /control": "return the current control state",
+                "PUT /control": "replace the control state with the posted JSON",
+                "GET /overlay": "return whether the debug overlay is visible",
+                "PUT /overlay": "show or hide the debug overlay: {visible}",
+                "POST /export": "render the current frame to a PNG: {path}"
+            },
+            "examples": [
+                "curl http://127.0.0.1:27182/health",
+                "curl http://127.0.0.1:27182/control",
+                "curl -X PUT http://127.0.0.1:27182/control -d @control.json",
+                "curl -X PUT http://127.0.0.1:27182/overlay -d '{\"visible\":false}'",
+                "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/headless/volanik.png\"}'"
+            ]
+        }),
+    )
+}
+
+async fn health(State(shared): State<Arc<Shared>>) -> Response {
+    shared.activate();
+    json_response(
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "active": shared.is_active(),
+            "uptime": shared.uptime().as_secs_f64(),
+        }),
+    )
+}
+
+async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+    let body = match parse_json_body(&body) {
+        Ok(body) => body,
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
+    };
+
+    let Some(raw_path) = body
+        .get("path")
+        .or_else(|| body.get("file"))
+        .and_then(Value::as_str)
+    else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "missing_path",
+            "body needs a \"path\" string, e.g. {\"path\":\"target/headless/volanik.png\"}",
+        );
+    };
+    if raw_path.trim().is_empty() {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "missing_path",
+            "\"path\" must not be empty",
+        );
+    }
+
+    let path = absolute_path(expand_home(raw_path.trim()));
+    let (tx, rx) = mpsc::channel();
+    let request = ExportRequest {
+        path,
+        created: Instant::now(),
+        reply: tx,
+    };
+
+    if let Err(message) = shared.enqueue_export(request) {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
+    }
+
+    match tokio::task::spawn_blocking(move || rx.recv_timeout(EXPORT_REPLY_TIMEOUT)).await {
+        Ok(Ok(Ok(reply))) => json_response(
+            StatusCode::OK,
+            json!({
+                "ok": true,
+                "format": "png",
+                "path": reply.path.display().to_string(),
+                "width": reply.width,
+                "height": reply.height,
+            }),
+        ),
+        Ok(Ok(Err(message))) => {
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "export_failed", message)
+        }
+        Ok(Err(mpsc::RecvTimeoutError::Timeout)) => error_response(
+            StatusCode::GATEWAY_TIMEOUT,
+            "timeout",
+            format!(
+                "no frame was exported within {:.1}s; the window may be occluded or minimized",
+                EXPORT_REPLY_TIMEOUT.as_secs_f32()
+            ),
+        ),
+        Ok(Err(mpsc::RecvTimeoutError::Disconnected)) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "channel_closed",
+            "the renderer is shutting down",
+        ),
+        Err(error) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            format!("request handler panicked: {error}"),
+        ),
     }
 }
 
 /// A queued frame-export request.
 pub struct ExportRequest {
     pub path: PathBuf,
-    pub(crate) created: Instant,
-    reply: Option<Sender<Result<ExportReply, String>>>,
+    created: Instant,
+    reply: Sender<Result<ExportReply, String>>,
 }
 
-#[derive(Debug, Clone)]
-pub struct ExportReply {
-    pub path: PathBuf,
-    pub width: u32,
-    pub height: u32,
+struct ExportReply {
+    path: PathBuf,
+    width: u32,
+    height: u32,
 }
 
 impl ExportRequest {
-    pub(crate) fn new(path: PathBuf, reply: Sender<Result<ExportReply, String>>) -> Self {
-        Self {
-            path,
-            created: Instant::now(),
-            reply: Some(reply),
-        }
-    }
-
     pub fn succeed(self, width: u32, height: u32) {
-        if let Some(reply) = self.reply {
-            let _ = reply.send(Ok(ExportReply {
-                path: self.path,
-                width,
-                height,
-            }));
-        }
+        let _ = self.reply.send(Ok(ExportReply {
+            path: self.path,
+            width,
+            height,
+        }));
     }
 
     pub fn fail(self, message: impl Into<String>) {
-        if let Some(reply) = self.reply {
-            let _ = reply.send(Err(message.into()));
-        }
+        let _ = self.reply.send(Err(message.into()));
     }
+}
+
+async fn get_control(State(shared): State<Arc<Shared>>) -> Response {
+    dispatch(shared, |volanik| {
+        json_response(
+            StatusCode::OK,
+            json!({
+                "ok": true,
+                "control": volanik.control,
+            }),
+        )
+    })
+    .await
+}
+
+async fn put_control(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+    let body = match parse_json_body(&body) {
+        Ok(body) => body,
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
+    };
+    let control = match serde_json::from_value::<Control>(body) {
+        Ok(control) => control,
+        Err(error) => {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "invalid_control",
+                format!("body is not a valid control state: {error}"),
+            );
+        }
+    };
+
+    dispatch(shared, move |volanik| {
+        volanik.control = control;
+        json_response(
+            StatusCode::OK,
+            json!({
+                "ok": true,
+                "control": volanik.control,
+            }),
+        )
+    })
+    .await
+}
+
+async fn get_overlay(State(shared): State<Arc<Shared>>) -> Response {
+    dispatch(shared, |volanik| {
+        json_response(
+            StatusCode::OK,
+            json!({
+                "ok": true,
+                "visible": volanik.overlay.is_visible(),
+            }),
+        )
+    })
+    .await
+}
+
+async fn put_overlay(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+    let body = match parse_json_body(&body) {
+        Ok(body) => body,
+        Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
+    };
+    let Some(visible) = body.get("visible").and_then(Value::as_bool) else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "missing_visible",
+            "body needs a \"visible\" boolean, e.g. {\"visible\":false}",
+        );
+    };
+
+    dispatch(shared, move |volanik| {
+        volanik.overlay.set_visible(visible);
+        json_response(
+            StatusCode::OK,
+            json!({
+                "ok": true,
+                "visible": volanik.overlay.is_visible(),
+            }),
+        )
+    })
+    .await
+}
+
+async fn dispatch(
+    shared: Arc<Shared>,
+    fun: impl FnOnce(&mut Volanik) -> Response + Send + 'static,
+) -> Response {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let request = Messenger {
+        fun: Box::new(fun),
+        reply: tx,
+    };
+
+    if let Err(message) = shared.enqueue(request).await {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
+    }
+
+    match rx.await {
+        Ok(response) => response,
+        Err(error) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            format!("request handler panicked: {error}"),
+        ),
+    }
+}
+
+pub struct Messenger {
+    fun: Box<dyn FnOnce(&mut Volanik) -> Response + Send + 'static>,
+    reply: tokio::sync::oneshot::Sender<Response>,
+}
+
+impl Messenger {
+    pub fn consume(self, volanik: &mut Volanik) {
+        let _ = self.reply.send((self.fun)(volanik));
+    }
+}
+
+// utils //
+
+fn parse_json_body(body: &[u8]) -> Result<Value, String> {
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(body).map_err(|error| format!("invalid JSON body: {error}"))
+}
+
+fn expand_home(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    {
+        return Path::new(&home).join(rest);
+    }
+    PathBuf::from(path)
+}
+
+fn absolute_path(path: PathBuf) -> PathBuf {
+    if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(&path))
+            .unwrap_or(path)
+    }
+}
+
+fn json_response(status: StatusCode, value: Value) -> Response {
+    (
+        status,
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::Json(value),
+    )
+        .into_response()
+}
+
+fn error_response(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+    json_response(
+        status,
+        json!({
+            "ok": false,
+            "error": {
+                "code": code,
+                "message": message.into(),
+            }
+        }),
+    )
 }

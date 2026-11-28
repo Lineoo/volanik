@@ -10,6 +10,7 @@ pub struct Skybox {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct CloudsUniform {
     pub noise_scale: Vec3A,
     pub noise_offset: Vec3A,

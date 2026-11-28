@@ -80,6 +80,10 @@ impl Volanik {
             options.update.queue,
             &self.control.scene(options.update.aspect_ratio()),
         );
+
+        for msg in self.remote.take() {
+            msg.consume(self);
+        }
     }
 
     fn draw(&mut self) {

@@ -100,7 +100,7 @@ impl ApplicationHandler for MainEventLoop {
             WindowEvent::RedrawRequested => {
                 window.main.prepare();
                 window.main.draw();
-                if !window.main.remote.active() {
+                if !window.main.remote.is_active() {
                     window.inner.request_redraw();
                 }
             }

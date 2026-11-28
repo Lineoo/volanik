@@ -113,6 +113,10 @@ impl Overlay {
         self.set_visible(!self.visible);
     }
 
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     pub fn wants_pointer(&self) -> bool {
         self.visible && self.context.egui_wants_pointer_input()
     }
@@ -330,7 +334,7 @@ impl Overlay {
             stats: self.stats,
             screen: size,
             pixels_per_point: ppp,
-            remote: remote.active(),
+            remote: remote.is_active(),
         };
 
         let output = self.context.run_ui(input, |ui| {
