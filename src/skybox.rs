@@ -25,7 +25,7 @@ pub struct CloudsUniform {
     pub atmos_step: i32,
     pub edge: f32,
     pub random: f32,
-    pub _pad: [u32; 1],
+    pub show: f32,
 }
 
 impl Default for CloudsUniform {
@@ -44,7 +44,7 @@ impl Default for CloudsUniform {
             atmos_step: 2,
             edge: 0.1,
             random: 1.0,
-            _pad: [0; 1],
+            show: 0.0,
         }
     }
 }
@@ -83,7 +83,13 @@ impl Skybox {
                 buffers: &[],
             },
             primitive: PrimitiveState::default(),
-            depth_stencil: None,
+            depth_stencil: Some(DepthStencilState {
+                format: TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::Always),
+                stencil: StencilState::default(),
+                bias: DepthBiasState::default(),
+            }),
             multisample: options.multisample,
             fragment: Some(FragmentState {
                 module: &shader,
@@ -121,7 +127,13 @@ impl Skybox {
                 buffers: &[],
             },
             primitive: PrimitiveState::default(),
-            depth_stencil: None,
+            depth_stencil: Some(DepthStencilState {
+                format: TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::Always),
+                stencil: StencilState::default(),
+                bias: DepthBiasState::default(),
+            }),
             multisample: options.multisample,
             fragment: Some(FragmentState {
                 module: &shader,

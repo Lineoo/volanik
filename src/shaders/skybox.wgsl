@@ -17,6 +17,7 @@ struct Clouds {
     atmos_step: i32,
     edge: f32,
     random: f32,
+    show: f32,
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -53,10 +54,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     let rad_sun = scene.time / DAY_CYCLE * TAU;
     let dir_sun = vec3f(cos(rad_sun), 0, sin(rad_sun));
 
+    let show_ground = clouds.show > 0.5;
     let clouds = fs_clouds(p_near, dir, dir_sun);
-    let ground = fs_ground(p_near, dir, dir_sun);
+    let surface = select(vec4f(), fs_ground(p_near, dir, dir_sun), show_ground);
     let sky = fs_sky(p_near, dir, dir_sun);
-    return clouds + (ground + sky * (1 - ground.a)) * (1 - clouds.a);
+    return clouds + (surface + sky * (1 - surface.a)) * (1 - clouds.a);
 }
 
 fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {

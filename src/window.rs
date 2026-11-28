@@ -162,6 +162,7 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::F5) if pressed => {
                         let options = window.main.render.options_creation();
                         window.main.skybox.reload(options);
+                        window.main.terrain.reload(options);
                     }
                     PhysicalKey::Code(KeyCode::F7) if pressed => {
                         window.main.remote.deactivate();

@@ -11,6 +11,7 @@ pub struct Render {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     resolve: Option<Texture>,
+    depth: Texture,
     export: Option<Buffer>,
 
     instance: Instance,
@@ -82,6 +83,7 @@ impl Render {
 
         let resolve =
             (MSAA_SAMPLE_COUNT > 1).then(|| device.create_texture(&msaa_texture(&config)));
+        let depth = device.create_texture(&depth_texture(&config));
 
         let export = Some(device.create_buffer(&export_buffer(&config)));
 
@@ -89,6 +91,7 @@ impl Render {
             surface,
             config,
             resolve,
+            depth,
             export,
             instance,
             adapter,
@@ -106,6 +109,7 @@ impl Render {
         if let Some(resolve) = &mut self.resolve {
             *resolve = self.device.create_texture(&msaa_texture(&self.config));
         }
+        self.depth = self.device.create_texture(&depth_texture(&self.config));
         if let Some(export) = &mut self.export {
             *export = self.device.create_buffer(&export_buffer(&self.config));
         }
@@ -117,6 +121,7 @@ impl Render {
         if let Some(resolve) = &mut self.resolve {
             *resolve = self.device.create_texture(&msaa_texture(&self.config));
         }
+        self.depth = self.device.create_texture(&depth_texture(&self.config));
         if let Some(export) = &mut self.export {
             *export = self.device.create_buffer(&export_buffer(&self.config));
         }
@@ -188,6 +193,7 @@ impl Render {
         let surface_view = surface
             .texture
             .create_view(&TextureViewDescriptor::default());
+        let depth_view = self.depth.create_view(&TextureViewDescriptor::default());
 
         let mut encoder = self
             .device
@@ -200,9 +206,15 @@ impl Render {
         }
 
         let rpass = if let Some(msaa_view) = msaa_view {
-            msaa_rpass(self.clear_color, &msaa_view, &surface_view, &mut encoder)
+            msaa_rpass(
+                self.clear_color,
+                &msaa_view,
+                &surface_view,
+                &depth_view,
+                &mut encoder,
+            )
         } else {
-            plain_rpass(self.clear_color, &surface_view, &mut encoder)
+            plain_rpass(self.clear_color, &surface_view, &depth_view, &mut encoder)
         };
 
         let mut rpass = rpass.forget_lifetime();
@@ -358,6 +370,7 @@ fn msaa_rpass<'encoder>(
     clear_color: Color,
     msaa_view: &TextureView,
     surface_view: &TextureView,
+    depth_view: &TextureView,
     encoder: &'encoder mut CommandEncoder,
 ) -> RenderPass<'encoder> {
     encoder.begin_render_pass(&RenderPassDescriptor {
@@ -371,6 +384,7 @@ fn msaa_rpass<'encoder>(
             },
             depth_slice: None,
         })],
+        depth_stencil_attachment: Some(depth_attachment(depth_view)),
         timestamp_writes: None,
         ..Default::default()
     })
@@ -379,6 +393,7 @@ fn msaa_rpass<'encoder>(
 fn plain_rpass<'encoder>(
     clear_color: Color,
     surface_view: &TextureView,
+    depth_view: &TextureView,
     encoder: &'encoder mut CommandEncoder,
 ) -> RenderPass<'encoder> {
     encoder.begin_render_pass(&RenderPassDescriptor {
@@ -392,9 +407,38 @@ fn plain_rpass<'encoder>(
             },
             depth_slice: None,
         })],
+        depth_stencil_attachment: Some(depth_attachment(depth_view)),
         timestamp_writes: None,
         ..Default::default()
     })
+}
+
+fn depth_attachment(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
+    RenderPassDepthStencilAttachment {
+        view,
+        depth_ops: Some(Operations {
+            load: LoadOp::Clear(1.0),
+            store: StoreOp::Store,
+        }),
+        stencil_ops: None,
+    }
+}
+
+fn depth_texture(config: &SurfaceConfiguration) -> TextureDescriptor<'static> {
+    TextureDescriptor {
+        label: Some("render_depth"),
+        size: Extent3d {
+            width: config.width,
+            height: config.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: MSAA_SAMPLE_COUNT,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Depth32Float,
+        usage: TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    }
 }
 
 fn msaa_texture(config: &SurfaceConfiguration) -> TextureDescriptor<'static> {

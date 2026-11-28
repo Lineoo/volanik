@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use crate::{
     control::Control, overlay::Overlay, remote::Remote, render::Render, scene::Scene,
-    skybox::Skybox, window::Input,
+    skybox::Skybox, terrain::Terrain, window::Input,
 };
 
 mod control;
@@ -14,6 +14,7 @@ mod render;
 mod scene;
 mod shaders;
 mod skybox;
+mod terrain;
 mod window;
 
 fn main() {
@@ -29,6 +30,7 @@ struct Volanik {
     remote: Remote,
     render: Render,
     skybox: Skybox,
+    terrain: Terrain,
     scene: Scene,
     control: Control,
     input: Input,
@@ -44,12 +46,14 @@ impl Volanik {
         let options = render.options_creation();
         let scene_layout = Scene::layout(options.device);
         let skybox = Skybox::new(options, &scene_layout);
+        let terrain = Terrain::new(options);
         let scene = Scene::new(options.device, &scene_layout);
 
         Self {
             remote,
             render,
             skybox,
+            terrain,
             scene,
             control,
             input,
@@ -71,6 +75,7 @@ impl Volanik {
             &self.remote,
             &mut self.control,
             &mut self.skybox,
+            &mut self.terrain,
             &mut self.render,
         );
 
@@ -79,6 +84,14 @@ impl Volanik {
             options.device,
             options.update.queue,
             &self.control.scene(options.update.aspect_ratio()),
+        );
+        self.terrain.prepare(
+            options.device,
+            options.update.queue,
+            &self.control.camera,
+            &self.control.terrain,
+            options.update.aspect_ratio(),
+            self.control.cycle.time.as_secs_f32(),
         );
 
         for msg in self.remote.take() {
@@ -90,6 +103,7 @@ impl Volanik {
         self.render
             .render(&self.remote, &mut self.overlay, |rpass| {
                 self.skybox.draw(rpass, &self.scene);
+                self.terrain.draw(rpass);
             });
     }
 }

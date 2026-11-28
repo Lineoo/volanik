@@ -21,6 +21,7 @@ use crate::{
     remote::Remote,
     render::Render,
     skybox::{CloudsUniform, Skybox},
+    terrain::{Terrain, TerrainSettings, TerrainStats},
 };
 
 const DAY_SECONDS: f64 = 24.0 * 60.0 * 60.0;
@@ -68,7 +69,14 @@ impl Overlay {
         install_fonts(&context);
         context.set_visuals(Visuals::dark());
 
-        let renderer = Renderer::new(device, format, RendererOptions::default());
+        let renderer = Renderer::new(
+            device,
+            format,
+            RendererOptions {
+                depth_stencil_format: Some(wgpu::TextureFormat::Depth32Float),
+                ..Default::default()
+            },
+        );
         let raw_input = fresh_raw_input(pixels_per_point);
 
         Self {
@@ -298,6 +306,7 @@ impl Overlay {
         remote: &Remote,
         control: &mut Control,
         skybox: &mut Skybox,
+        terrain: &mut Terrain,
         render: &mut Render,
     ) {
         self.tick();
@@ -345,7 +354,7 @@ impl Overlay {
                 .resizable(true)
                 .vscroll(true)
                 .show(ui.ctx(), |ui| {
-                    overlay_ui(ui, control, skybox, render, panel_info);
+                    overlay_ui(ui, control, skybox, terrain, render, panel_info);
                 });
         });
 
@@ -407,6 +416,7 @@ fn overlay_ui(
     ui: &mut Ui,
     control: &mut Control,
     skybox: &mut Skybox,
+    terrain: &mut Terrain,
     render: &mut Render,
     info: PanelInfo,
 ) {
@@ -442,7 +452,18 @@ fn overlay_ui(
     ui.separator();
     CollapsingHeader::new("相机")
         .default_open(true)
-        .show(ui, |ui| camera_ui(ui, &mut control.camera));
+        .show(ui, |ui| {
+            camera_ui(ui, &mut control.camera);
+            let radius = control.terrain.radius;
+            ui.horizontal(|ui| {
+                if ui.button("地表视角").clicked() {
+                    control.camera.surface();
+                }
+                if ui.button("球体视角").clicked() {
+                    control.camera.orbit(radius);
+                }
+            });
+        });
 
     ui.separator();
     CollapsingHeader::new("操控")
@@ -466,6 +487,13 @@ fn overlay_ui(
         });
 
     ui.separator();
+    CollapsingHeader::new("地形")
+        .default_open(true)
+        .show(ui, |ui| {
+            terrain_ui(ui, &mut control.terrain, terrain.stats());
+        });
+
+    ui.separator();
     ui.horizontal(|ui| {
         if ui.button("重置").clicked() {
             control.reset();
@@ -476,6 +504,7 @@ fn overlay_ui(
         if ui.button("重载 (F5)").clicked() {
             let options = render.options_creation();
             skybox.reload(options);
+            terrain.reload(options);
         }
     });
 }
@@ -718,6 +747,62 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
 }
 
 // utils //
+
+fn terrain_ui(ui: &mut Ui, terrain: &mut TerrainSettings, stats: TerrainStats) {
+    ui.checkbox(&mut terrain.enabled, "启用");
+    Grid::new("terrain_settings")
+        .num_columns(2)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
+            ui.label("半径");
+            ui.add(
+                DragValue::new(&mut terrain.radius)
+                    .speed(100.0)
+                    .range(500.0..=1e7),
+            );
+            ui.end_row();
+
+            ui.label("起伏");
+            ui.add(
+                DragValue::new(&mut terrain.amplitude)
+                    .speed(10.0)
+                    .range(0.0..=1e5),
+            );
+            ui.end_row();
+
+            ui.label("噪声频率");
+            ui.add(
+                DragValue::new(&mut terrain.frequency)
+                    .speed(0.05)
+                    .range(0.1..=1000.0),
+            );
+            ui.end_row();
+
+            ui.label("噪声种子");
+            ui.add(DragValue::new(&mut terrain.seed).speed(0.1));
+            ui.end_row();
+
+            ui.label("LOD 阈值");
+            ui.add(
+                DragValue::new(&mut terrain.lod)
+                    .speed(0.01)
+                    .range(0.05..=4.0),
+            );
+            ui.end_row();
+
+            ui.label("最大层级");
+            ui.add(DragValue::new(&mut terrain.max_depth).range(0..=14));
+            ui.end_row();
+        });
+    ui.label(
+        RichText::new(format!(
+            "{} 块 · {} 顶点 · {} 三角",
+            stats.chunks, stats.vertices, stats.triangles
+        ))
+        .small()
+        .weak(),
+    );
+}
 
 fn format_time(seconds: f64) -> String {
     let total = (seconds + 6. * 60. * 60.).max(0.0) as u64;

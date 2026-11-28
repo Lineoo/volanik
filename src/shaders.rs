@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 pub enum Shaders {
     Skybox,
+    Terrain,
     Fallback,
 }
 
@@ -14,19 +15,32 @@ impl Shaders {
                 include_str!("shaders/skybox.wgsl")
             )
             .into(),
+            Shaders::Terrain => format!(
+                "{}\n{}",
+                include_str!("shaders/common.wgsl"),
+                include_str!("shaders/terrain.wgsl")
+            )
+            .into(),
             Self::Fallback => include_str!("shaders/fallback.wgsl").into(),
         }
     }
 
     pub fn source_fs(self) -> Cow<'static, str> {
+        let read = |file: &str| std::fs::read_to_string(file).unwrap_or_default();
         match self {
             Shaders::Skybox => format!(
                 "{}\n{}",
-                std::fs::read_to_string("src/shaders/common.wgsl").unwrap_or_default(),
-                std::fs::read_to_string("src/shaders/skybox.wgsl").unwrap_or_default()
+                read("src/shaders/common.wgsl"),
+                read("src/shaders/skybox.wgsl")
             )
             .into(),
-            Shaders::Fallback => include_str!("shaders/fallback.wgsl").into(),
+            Shaders::Terrain => format!(
+                "{}\n{}",
+                read("src/shaders/common.wgsl"),
+                read("src/shaders/terrain.wgsl")
+            )
+            .into(),
+            Self::Fallback => include_str!("shaders/fallback.wgsl").into(),
         }
     }
 }
