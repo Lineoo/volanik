@@ -79,6 +79,10 @@ impl Volanik {
             &mut self.render,
         );
 
+        for msg in self.remote.take() {
+            msg.consume(self);
+        }
+
         let options = self.render.options_creation();
         self.scene.write(
             options.device,
@@ -93,10 +97,6 @@ impl Volanik {
             options.update.aspect_ratio(),
             self.control.cycle.time.as_secs_f32(),
         );
-
-        for msg in self.remote.take() {
-            msg.consume(self);
-        }
     }
 
     fn draw(&mut self) {

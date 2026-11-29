@@ -25,7 +25,7 @@ pub struct CloudsUniform {
     pub atmos_step: i32,
     pub edge: f32,
     pub random: f32,
-    pub show: f32,
+    pub enabled: f32,
 }
 
 impl Default for CloudsUniform {
@@ -44,7 +44,7 @@ impl Default for CloudsUniform {
             atmos_step: 2,
             edge: 0.1,
             random: 1.0,
-            show: 0.0,
+            enabled: 0.0,
         }
     }
 }

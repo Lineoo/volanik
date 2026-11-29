@@ -82,25 +82,6 @@ impl Camera {
         self.projection(aspect) * self.world().inverse()
     }
 
-    pub fn look_at(&mut self, target: Vec3) {
-        let dir = (target - self.translation).normalize_or_zero();
-        self.pitch = (-dir.z).clamp(-1.0, 1.0).acos();
-        self.yaw = (-dir.x).atan2(dir.y);
-        self.roll = 0.0;
-    }
-
-    pub fn surface(&mut self) {
-        self.translation = Vec3::new(0.0, 0.0, 8_000.0);
-        self.yaw = 0.0;
-        self.pitch = 1.68;
-        self.roll = 0.0;
-    }
-
-    pub fn orbit(&mut self, radius: f32) {
-        self.translation = Vec3::new(0.0, 0.0, radius * 0.32);
-        self.look_at(Vec3::new(0.0, 0.0, -radius));
-    }
-
     fn projection(&self, aspect: f32) -> Mat4 {
         glam::camera::rh::proj::directx::perspective(self.fov, aspect, 10.0, 15_000_000.0)
     }
@@ -120,8 +101,7 @@ impl Control {
     }
 
     pub fn scene(&self, aspect: f32) -> SceneGroup {
-        let mut clouds = self.clouds;
-        clouds.show = (!self.terrain.enabled) as u8 as f32;
+        let clouds = self.clouds;
         SceneGroup {
             scene: SceneUniform {
                 view: self.camera.view(aspect),

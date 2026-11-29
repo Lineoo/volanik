@@ -17,7 +17,7 @@ struct Clouds {
     atmos_step: i32,
     edge: f32,
     random: f32,
-    show: f32,
+    enabled: f32,
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -54,11 +54,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     let rad_sun = scene.time / DAY_CYCLE * TAU;
     let dir_sun = vec3f(cos(rad_sun), 0, sin(rad_sun));
 
-    let show_ground = clouds.show > 0.5;
-    let clouds = fs_clouds(p_near, dir, dir_sun);
-    let surface = select(vec4f(), fs_ground(p_near, dir, dir_sun), show_ground);
-    let sky = fs_sky(p_near, dir, dir_sun);
-    return clouds + (surface + sky * (1 - surface.a)) * (1 - clouds.a);
+    if clouds.enabled > 0.5 {
+        let clouds = fs_clouds(p_near, dir, dir_sun);
+        let sky = fs_sky(p_near, dir, dir_sun);
+        return sky * (1 - clouds.a) + clouds;
+    } else {
+        let sky = fs_sky(p_near, dir, dir_sun);
+        return sky;
+    }
 }
 
 fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
@@ -141,31 +144,6 @@ fn fs_sky(p_near: vec3f, dir_view: vec3f, dir_sun: vec3f) -> vec4f {
     }
 
     return clamp(vec4f(total_rayleigh, 1.0), vec4f(0), vec4f(1));
-}
-
-fn fs_ground(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
-    const GROUND_HEIGHT = -10.0;
-    const LIGHT_STEPS = 2;
-
-    let s = spherical_intersect(p, dir, GROUND_HEIGHT);
-    if s <= 0 { return vec4f(); }
-
-    let p_ground = p + dir * s;
-    let ambient_grassland = mix(vec3f(0.4, 0.6, 0.2), vec3f(0.3, 0.3, 0.1), fbm4_vnoise3(p_ground / 100)) / 20;
-    let ambient_water = vec3f(0.2, 0.2, 0.6) / 20;
-    let water_feature = step(0, fbm4_pnoise4(vec4f(p_ground / 1e6, 0.0)));
-    let ambient = mix(ambient_grassland, ambient_water, water_feature);
-
-    var od_sun = 0.0;
-    let ds_sun = spherical_intersect(p_ground, dir_sun, ATMOS_RADIUS) / LIGHT_STEPS;
-    for (var j = 0; j < LIGHT_STEPS; j++) {
-        let p_sun = p_ground + dir_sun * ds_sun * f32(j);
-        od_sun += atmos_density(p_sun) * ds_sun;
-    }
-
-    let transmission = exp(-BETA_RAY * od_sun) * IRRADIATION_RATE;
-
-    return vec4f(transmission * ambient, 1.0);
 }
 
 // Planet //
