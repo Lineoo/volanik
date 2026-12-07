@@ -3,19 +3,19 @@ use wgpu::*;
 
 use crate::skybox::CloudsUniform;
 
-pub struct Scene {
+pub struct World {
     pub buffer: Buffer,
     pub group: BindGroup,
 }
 
-pub struct SceneGroup {
-    pub scene: SceneUniform,
+pub struct WorldGroup {
+    pub world: WorldUniform,
     pub clouds: CloudsUniform,
 }
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
-pub struct SceneUniform {
+pub struct WorldUniform {
     /// ndc -> camera
     pub view: Mat4,
     /// camera -> world
@@ -24,10 +24,10 @@ pub struct SceneUniform {
     pub _pad: [u32; 3],
 }
 
-impl Scene {
+impl World {
     pub fn layout(device: &Device) -> BindGroupLayout {
         device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-            label: Some("scene"),
+            label: Some("world"),
             entries: &[
                 BindGroupLayoutEntry {
                     binding: 0,
@@ -54,17 +54,17 @@ impl Scene {
     }
 
     pub fn new(device: &Device, layout: &BindGroupLayout) -> Self {
-        let (offsets, size) = Scene::offset_size(device);
+        let (offsets, size) = World::offset_size(device);
 
         let buffer = device.create_buffer(&BufferDescriptor {
-            label: Some("scene"),
+            label: Some("world"),
             size,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
         let group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("scene"),
+            label: Some("world"),
             layout,
             entries: &[
                 BindGroupEntry {
@@ -89,9 +89,9 @@ impl Scene {
         Self { buffer, group }
     }
 
-    pub fn write(&mut self, device: &Device, queue: &Queue, data: &SceneGroup) {
-        let (offsets, _) = Scene::offset_size(device);
-        queue.write_buffer(&self.buffer, offsets[0], bytemuck::bytes_of(&data.scene));
+    pub fn write(&mut self, device: &Device, queue: &Queue, data: &WorldGroup) {
+        let (offsets, _) = World::offset_size(device);
+        queue.write_buffer(&self.buffer, offsets[0], bytemuck::bytes_of(&data.world));
         queue.write_buffer(&self.buffer, offsets[1], bytemuck::bytes_of(&data.clouds));
     }
 
@@ -102,7 +102,7 @@ impl Scene {
             std::array::from_fn(|i| {
                 let off = offset;
                 let size = match i {
-                    0 => size_of::<SceneUniform>(),
+                    0 => size_of::<WorldUniform>(),
                     1 => size_of::<CloudsUniform>(),
                     _ => unreachable!(),
                 };

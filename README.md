@@ -9,7 +9,7 @@
 - `render` - GPU 资源管理
 - `skybox` - 天空盒绑定
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
-- `scene` - 场景 uniform 管理
+- `world` - 世界 uniform
 - `control` - 场景参数控制，相机变换
 - `time` - 实际时间控制，FPS 和 dt
 - `overlay` - egui 调试面板

@@ -1,7 +1,7 @@
 use glam::Vec3A;
 use wgpu::*;
 
-use crate::{render::RenderKit, scene::Scene, shaders::Shaders};
+use crate::{render::RenderKit, world::World, shaders::Shaders};
 
 pub struct Skybox {
     layout: PipelineLayout,
@@ -157,7 +157,7 @@ impl Skybox {
         }
     }
 
-    pub fn draw(&self, rpass: &mut RenderPass<'_>, camera: &Scene) {
+    pub fn draw(&self, rpass: &mut RenderPass<'_>, camera: &World) {
         rpass.set_pipeline(&self.pipeline);
         rpass.set_bind_group(0, &camera.group, &[]);
         rpass.draw(0..3, 0..1);

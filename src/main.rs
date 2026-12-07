@@ -1,20 +1,20 @@
 #![windows_subsystem = "windows"]
 
 use crate::{
-    control::Control, overlay::Overlay, remote::Remote, render::Render, scene::Scene,
-    skybox::Skybox, terrain::Terrain, time::Time, window::Input,
+    control::Control, overlay::Overlay, remote::Remote, render::Render, skybox::Skybox,
+    terrain::Terrain, time::Time, window::Input, world::World,
 };
 
 mod control;
 mod overlay;
 mod remote;
 mod render;
-mod scene;
 mod shaders;
 mod skybox;
 mod terrain;
 mod time;
 mod window;
+mod world;
 
 fn main() {
     env_logger::init();
@@ -30,7 +30,7 @@ struct Volanik {
     render: Render,
     skybox: Skybox,
     terrain: Terrain,
-    scene: Scene,
+    world: World,
     control: Control,
     input: Input,
     overlay: Overlay,
@@ -43,10 +43,10 @@ impl Volanik {
         let input = Input::default();
 
         let kit = render.kit();
-        let scene_layout = Scene::layout(kit.device);
-        let skybox = Skybox::new(kit, &scene_layout);
+        let world_layout = World::layout(kit.device);
+        let skybox = Skybox::new(kit, &world_layout);
         let terrain = Terrain::new(kit);
-        let scene = Scene::new(kit.device, &scene_layout);
+        let world = World::new(kit.device, &world_layout);
         let time = Time::now();
 
         Self {
@@ -54,7 +54,7 @@ impl Volanik {
             render,
             skybox,
             terrain,
-            scene,
+            world,
             control,
             input,
             overlay,
@@ -90,10 +90,10 @@ impl Volanik {
         }
 
         let kit = self.render.kit();
-        self.scene.write(
+        self.world.write(
             kit.device,
             kit.queue,
-            &self.control.scene(kit.aspect_ratio()),
+            &self.control.world(kit.aspect_ratio()),
         );
         self.terrain.prepare(
             kit.device,
@@ -108,7 +108,7 @@ impl Volanik {
     fn draw(&mut self) {
         self.render
             .render(&self.remote, &mut self.overlay, |rpass| {
-                self.skybox.draw(rpass, &self.scene);
+                self.skybox.draw(rpass, &self.world);
                 self.terrain.draw(rpass);
             });
     }

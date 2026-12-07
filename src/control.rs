@@ -3,10 +3,10 @@ use std::{f32::consts::FRAC_PI_2, time::Duration};
 use glam::{DVec2, EulerRot, Mat3, Mat4, Quat, Vec3};
 
 use crate::{
-    scene::{SceneGroup, SceneUniform},
     skybox::CloudsUniform,
     terrain::TerrainSettings,
     window::Input,
+    world::{WorldGroup, WorldUniform},
 };
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -100,10 +100,10 @@ impl Control {
         *self = Self::default();
     }
 
-    pub fn scene(&self, aspect: f32) -> SceneGroup {
+    pub fn world(&self, aspect: f32) -> WorldGroup {
         let clouds = self.clouds;
-        SceneGroup {
-            scene: SceneUniform {
+        WorldGroup {
+            world: WorldUniform {
                 view: self.camera.view(aspect),
                 world: self.camera.world(),
                 time: self.cycle.time.as_secs_f32(),

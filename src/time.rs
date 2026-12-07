@@ -25,8 +25,8 @@ impl Time {
     pub fn tick(&mut self) -> Duration {
         let now = Instant::now();
 
-        self.last = now;
         self.delta = now.duration_since(self.last);
+        self.last = now;
 
         self.delta
     }

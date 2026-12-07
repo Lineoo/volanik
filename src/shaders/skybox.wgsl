@@ -20,7 +20,7 @@ struct Clouds {
     enabled: f32,
 }
 
-@group(0) @binding(0) var<uniform> scene: Scene;
+@group(0) @binding(0) var<uniform> world: World;
 @group(0) @binding(1) var<uniform> clouds: Clouds;
 
 @vertex
@@ -38,20 +38,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     const DAY_CYCLE = 24 * 60 * 60;
 
     let rot_world = mat3x3f(
-        scene.world[0].xyz,
-        scene.world[1].xyz,
-        scene.world[2].xyz
+        world.world[0].xyz,
+        world.world[1].xyz,
+        world.world[2].xyz
     );
 
-    let pv_far = scene.view * vec4f(in.ndc, 1.0, 1.0);
-    let pv_near = scene.view * vec4f(in.ndc, 0.0, 1.0);
+    let pv_far = world.view * vec4f(in.ndc, 1.0, 1.0);
+    let pv_near = world.view * vec4f(in.ndc, 0.0, 1.0);
     let pw_far = pv_far / pv_far.w;
     let pw_near = pv_near / pv_near.w;
-    let p_far = (scene.world * pw_far).xyz;
-    let p_near = (scene.world * pw_near).xyz;
+    let p_far = (world.world * pw_far).xyz;
+    let p_near = (world.world * pw_near).xyz;
     let dir = normalize((rot_world * (pw_far - pw_near).xyz));
 
-    let rad_sun = scene.time / DAY_CYCLE * TAU;
+    let rad_sun = world.time / DAY_CYCLE * TAU;
     let dir_sun = vec3f(cos(rad_sun), 0, sin(rad_sun));
 
     if clouds.enabled > 0.5 {
@@ -77,7 +77,7 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
     var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
     if s > 300e3 { return vec4f(); }
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
-    let interval = mix(0.5, hash13(dir * 21.3 + fract(scene.time * 10.0)), clouds.random);
+    let interval = mix(0.5, hash13(dir * 21.3 + fract(world.time * 10.0)), clouds.random);
     for (var i = 0; i < clouds.step; i++) {
         let ds = clouds.dist * f32((i + 1) * (i + 1)) / noum;
         let p_cloud = p + dir * (s + ds * interval);
