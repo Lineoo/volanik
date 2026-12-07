@@ -13,6 +13,7 @@ pub struct Render {
     resolve: Option<Texture>,
     depth: Texture,
     export: Option<Buffer>,
+    scale: f64,
 
     instance: Instance,
     adapter: Adapter,
@@ -23,27 +24,27 @@ pub struct Render {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct RenderCreationOptions<'r> {
+pub struct RenderKit<'r> {
     pub device: &'r Device,
+    pub queue: &'r Queue,
     pub multisample: MultisampleState,
     pub format: TextureFormat,
-    pub update: RenderUpdateOptions<'r>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct RenderUpdateOptions<'r> {
-    pub queue: &'r Queue,
     pub size: PhysicalSize<u32>,
+    pub scale: f64,
 }
 
-impl RenderUpdateOptions<'_> {
+impl RenderKit<'_> {
     pub fn aspect_ratio(&self) -> f32 {
         self.size.width as f32 / self.size.height as f32
     }
 }
 
 impl Render {
-    pub async fn new(window: impl Into<SurfaceTarget<'static>>, size: PhysicalSize<u32>) -> Render {
+    pub async fn new(
+        window: impl Into<SurfaceTarget<'static>>,
+        size: PhysicalSize<u32>,
+        scale: f64,
+    ) -> Render {
         let instance = Instance::new(InstanceDescriptor {
             backends: Backends::all(),
             flags: InstanceFlags::default(),
@@ -93,6 +94,7 @@ impl Render {
             resolve,
             depth,
             export,
+            scale,
             instance,
             adapter,
             device,
@@ -127,9 +129,10 @@ impl Render {
         }
     }
 
-    pub fn options_creation(&self) -> RenderCreationOptions<'_> {
-        RenderCreationOptions {
+    pub fn kit(&self) -> RenderKit<'_> {
+        RenderKit {
             device: &self.device,
+            queue: &self.queue,
             multisample: {
                 MultisampleState {
                     count: MSAA_SAMPLE_COUNT,
@@ -138,14 +141,8 @@ impl Render {
                 }
             },
             format: self.config.format,
-            update: self.options_update(),
-        }
-    }
-
-    pub fn options_update(&self) -> RenderUpdateOptions<'_> {
-        RenderUpdateOptions {
-            queue: &self.queue,
             size: PhysicalSize::new(self.config.width, self.config.height),
+            scale: self.scale,
         }
     }
 

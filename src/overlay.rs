@@ -22,6 +22,7 @@ use crate::{
     render::Render,
     skybox::{CloudsUniform, Skybox},
     terrain::{Terrain, TerrainSettings, TerrainStats},
+    time::Time,
 };
 
 const DAY_SECONDS: f64 = 24.0 * 60.0 * 60.0;
@@ -35,12 +36,6 @@ const CJK_FONT_CANDIDATES: &[&str] = &[
     "C:\\Windows\\Fonts\\msyh.ttc",
     "/System/Library/Fonts/PingFang.ttc",
 ];
-
-#[derive(Clone, Copy)]
-struct FrameStats {
-    fps: f32,
-    frame_ms: f32,
-}
 
 pub struct Overlay {
     context: Context,
@@ -59,8 +54,6 @@ pub struct Overlay {
 
     visible: bool,
     started: Instant,
-    last_frame: Instant,
-    stats: FrameStats,
 }
 
 impl Overlay {
@@ -97,11 +90,6 @@ impl Overlay {
             pressed_keys: HashSet::new(),
             visible: true,
             started: Instant::now(),
-            last_frame: Instant::now(),
-            stats: FrameStats {
-                fps: 0.0,
-                frame_ms: 0.0,
-            },
         }
     }
 
@@ -301,18 +289,9 @@ impl Overlay {
         }
     }
 
-    pub fn frame(
-        &mut self,
-        remote: &Remote,
-        control: &mut Control,
-        skybox: &mut Skybox,
-        terrain: &mut Terrain,
-        render: &mut Render,
-    ) {
-        self.tick();
-
-        let options = render.options_update();
-        let size = [options.size.width.max(1), options.size.height.max(1)];
+    pub fn frame(&mut self, render: &Render, mut f: impl FnMut(&mut OverlayFrame)) {
+        let kit = render.kit();
+        let size = [kit.size.width.max(1), kit.size.height.max(1)];
         let native_ppp = self.native_pixels_per_point;
         let ppp = self.pixels_per_point;
 
@@ -339,14 +318,8 @@ impl Overlay {
 
         let input = std::mem::take(&mut self.raw_input);
         let mut open = self.visible;
-        let panel_info = PanelInfo {
-            stats: self.stats,
-            screen: size,
-            pixels_per_point: ppp,
-            remote: remote.is_active(),
-        };
 
-        let output = self.context.run_ui(input, |ui| {
+        let output = self.context.run_ui(input, move |ui| {
             Window::new("Volanik")
                 .open(&mut open)
                 .default_pos([12.0, 12.0])
@@ -354,7 +327,7 @@ impl Overlay {
                 .resizable(true)
                 .vscroll(true)
                 .show(ui.ctx(), |ui| {
-                    overlay_ui(ui, control, skybox, terrain, render, panel_info);
+                    f(&mut OverlayFrame { ui });
                 });
         });
 
@@ -374,21 +347,6 @@ impl Overlay {
         self.raw_input = fresh_raw_input(native_ppp);
     }
 
-    fn tick(&mut self) {
-        let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32();
-        self.last_frame = now;
-        if dt > 0.0 && dt < 1.0 {
-            let frame_ms = dt * 1000.0;
-            self.stats.frame_ms = if self.stats.frame_ms == 0.0 {
-                frame_ms
-            } else {
-                self.stats.frame_ms * 0.9 + frame_ms * 0.1
-            };
-            self.stats.fps = 1000.0 / self.stats.frame_ms;
-        }
-    }
-
     fn to_points(&self, position: PhysicalPosition<f64>) -> Pos2 {
         Pos2::new(
             position.x as f32 / self.pixels_per_point,
@@ -404,100 +362,109 @@ impl Drop for Overlay {
     }
 }
 
-#[derive(Clone, Copy)]
-struct PanelInfo {
-    stats: FrameStats,
-    screen: [u32; 2],
-    pixels_per_point: f32,
-    remote: bool,
+pub struct OverlayFrame<'frame> {
+    ui: &'frame mut Ui,
 }
 
-fn overlay_ui(
-    ui: &mut Ui,
-    control: &mut Control,
-    skybox: &mut Skybox,
-    terrain: &mut Terrain,
-    render: &mut Render,
-    info: PanelInfo,
-) {
-    let stats = info.stats;
-    ui.horizontal(|ui| {
-        let fps_color = if stats.fps >= 55.0 {
-            Color32::from_rgb(120, 220, 150)
-        } else if stats.fps >= 30.0 {
-            Color32::from_rgb(235, 200, 110)
-        } else {
-            Color32::from_rgb(235, 120, 120)
-        };
-        ui.label(
-            RichText::new(format!("{:>4.0} FPS", stats.fps))
-                .monospace()
-                .color(fps_color),
+impl OverlayFrame<'_> {
+    pub fn header(&mut self, time: &Time, remote: &Remote, render: &Render) {
+        self.ui.horizontal(|ui| {
+            let fps_color = if time.fps() >= 55.0 {
+                Color32::from_rgb(120, 220, 150)
+            } else if time.fps() >= 30.0 {
+                Color32::from_rgb(235, 200, 110)
+            } else {
+                Color32::from_rgb(235, 120, 120)
+            };
+            ui.label(
+                RichText::new(format!("{:>4.0} FPS", time.fps()))
+                    .monospace()
+                    .color(fps_color),
+            );
+            ui.separator();
+            ui.label(RichText::new(format!("{:.2} ms", time.ms())).monospace());
+            if remote.is_active() {
+                ui.label(RichText::new("远程控制参与").small().weak());
+            }
+        });
+        let kit = render.kit();
+        self.ui.label(
+            RichText::new(format!(
+                "{} × {} · {:.2} px/pt",
+                kit.size.width, kit.size.height, kit.scale
+            ))
+            .small()
+            .weak(),
         );
-        ui.separator();
-        ui.label(RichText::new(format!("{:.2} ms", stats.frame_ms)).monospace());
-        if info.remote {
-            ui.label(RichText::new("远程控制参与").small().weak());
-        }
-    });
-    ui.label(
-        RichText::new(format!(
-            "{} × {} · {:.2} px/pt",
-            info.screen[0], info.screen[1], info.pixels_per_point
-        ))
-        .small()
-        .weak(),
-    );
+    }
 
-    ui.separator();
-    CollapsingHeader::new("相机")
-        .default_open(true)
-        .show(ui, |ui| {
-            camera_ui(ui, &mut control.camera);
+    pub fn camera(&mut self, camera: &mut Camera) {
+        self.ui.separator();
+        CollapsingHeader::new("相机")
+            .default_open(true)
+            .show(self.ui, |ui| {
+                camera_ui(ui, camera);
+            });
+    }
+
+    pub fn character(&mut self, character: &mut Character) {
+        self.ui.separator();
+        CollapsingHeader::new("操控")
+            .default_open(true)
+            .show(self.ui, |ui| {
+                character_ui(ui, character);
+            });
+    }
+
+    pub fn cycle(&mut self, cycle: &mut Cycle) {
+        self.ui.separator();
+        CollapsingHeader::new("时间")
+            .default_open(true)
+            .show(self.ui, |ui| {
+                cycle_ui(ui, cycle);
+            });
+    }
+
+    pub fn clouds(&mut self, clouds: &mut CloudsUniform) {
+        self.ui.separator();
+        CollapsingHeader::new("体积云")
+            .default_open(true)
+            .show(self.ui, |ui| {
+                clouds_ui(ui, clouds);
+            });
+    }
+
+    pub fn terrain(&mut self, terrain: &mut TerrainSettings, state: &mut Terrain) {
+        self.ui.separator();
+        CollapsingHeader::new("地形")
+            .default_open(true)
+            .show(self.ui, |ui| {
+                terrain_ui(ui, terrain, state.stats());
+            });
+    }
+
+    pub fn bar(
+        &mut self,
+        control: &mut Control,
+        render: &Render,
+        skybox: &mut Skybox,
+        terrain: &mut Terrain,
+    ) {
+        self.ui.separator();
+        self.ui.horizontal(|ui| {
+            if ui.button("重置").clicked() {
+                control.reset();
+            }
+            if ui.button("隐藏 (F1)").clicked() {
+                ui.close_kind(UiKind::Window);
+            }
+            if ui.button("重载 (F5)").clicked() {
+                let kit = render.kit();
+                skybox.reload(kit);
+                terrain.reload(kit);
+            }
         });
-
-    ui.separator();
-    CollapsingHeader::new("操控")
-        .default_open(true)
-        .show(ui, |ui| {
-            character_ui(ui, &mut control.character);
-        });
-
-    ui.separator();
-    CollapsingHeader::new("时间")
-        .default_open(true)
-        .show(ui, |ui| {
-            cycle_ui(ui, &mut control.cycle);
-        });
-
-    ui.separator();
-    CollapsingHeader::new("体积云")
-        .default_open(true)
-        .show(ui, |ui| {
-            clouds_ui(ui, &mut control.clouds);
-        });
-
-    ui.separator();
-    CollapsingHeader::new("地形")
-        .default_open(true)
-        .show(ui, |ui| {
-            terrain_ui(ui, &mut control.terrain, terrain.stats());
-        });
-
-    ui.separator();
-    ui.horizontal(|ui| {
-        if ui.button("重置").clicked() {
-            control.reset();
-        }
-        if ui.button("隐藏 (F1)").clicked() {
-            ui.close_kind(UiKind::Window);
-        }
-        if ui.button("重载 (F5)").clicked() {
-            let options = render.options_creation();
-            skybox.reload(options);
-            terrain.reload(options);
-        }
-    });
+    }
 }
 
 fn camera_ui(ui: &mut Ui, camera: &mut Camera) {

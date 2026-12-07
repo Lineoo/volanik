@@ -1,10 +1,8 @@
 #![windows_subsystem = "windows"]
 
-use std::time::Instant;
-
 use crate::{
     control::Control, overlay::Overlay, remote::Remote, render::Render, scene::Scene,
-    skybox::Skybox, terrain::Terrain, window::Input,
+    skybox::Skybox, terrain::Terrain, time::Time, window::Input,
 };
 
 mod control;
@@ -15,6 +13,7 @@ mod scene;
 mod shaders;
 mod skybox;
 mod terrain;
+mod time;
 mod window;
 
 fn main() {
@@ -35,7 +34,7 @@ struct Volanik {
     control: Control,
     input: Input,
     overlay: Overlay,
-    last: Instant,
+    time: Time,
 }
 
 impl Volanik {
@@ -43,11 +42,12 @@ impl Volanik {
         let control = Control::default();
         let input = Input::default();
 
-        let options = render.options_creation();
-        let scene_layout = Scene::layout(options.device);
-        let skybox = Skybox::new(options, &scene_layout);
-        let terrain = Terrain::new(options);
-        let scene = Scene::new(options.device, &scene_layout);
+        let kit = render.kit();
+        let scene_layout = Scene::layout(kit.device);
+        let skybox = Skybox::new(kit, &scene_layout);
+        let terrain = Terrain::new(kit);
+        let scene = Scene::new(kit.device, &scene_layout);
+        let time = Time::now();
 
         Self {
             remote,
@@ -58,43 +58,49 @@ impl Volanik {
             control,
             input,
             overlay,
-            last: Instant::now(),
+            time,
         }
     }
 
     fn prepare(&mut self) {
-        let dt = self.last.elapsed();
-        self.last = Instant::now();
+        let dt = self.time.tick();
 
         match self.overlay.wants_keyboard() {
             true => self.control.input(&Input::default(), dt),
             false => self.control.input(&self.input, dt),
         }
 
-        self.overlay.frame(
-            &self.remote,
-            &mut self.control,
-            &mut self.skybox,
-            &mut self.terrain,
-            &mut self.render,
-        );
+        self.overlay.frame(&self.render, |frame| {
+            frame.header(&self.time, &self.remote, &self.render);
+            frame.camera(&mut self.control.camera);
+            frame.character(&mut self.control.character);
+            frame.clouds(&mut self.control.clouds);
+            frame.cycle(&mut self.control.cycle);
+            frame.terrain(&mut self.control.terrain, &mut self.terrain);
+            frame.bar(
+                &mut self.control,
+                &self.render,
+                &mut self.skybox,
+                &mut self.terrain,
+            );
+        });
 
         for msg in self.remote.take() {
             msg.consume(self);
         }
 
-        let options = self.render.options_creation();
+        let kit = self.render.kit();
         self.scene.write(
-            options.device,
-            options.update.queue,
-            &self.control.scene(options.update.aspect_ratio()),
+            kit.device,
+            kit.queue,
+            &self.control.scene(kit.aspect_ratio()),
         );
         self.terrain.prepare(
-            options.device,
-            options.update.queue,
+            kit.device,
+            kit.queue,
             &self.control.camera,
             &self.control.terrain,
-            options.update.aspect_ratio(),
+            kit.aspect_ratio(),
             self.control.cycle.time.as_secs_f32(),
         );
     }

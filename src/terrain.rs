@@ -8,7 +8,7 @@ use std::{
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use wgpu::*;
 
-use crate::{control::Camera, render::RenderCreationOptions, shaders::Shaders};
+use crate::{control::Camera, render::RenderKit, shaders::Shaders};
 
 const GRID: u32 = 16;
 const MAX_CHUNKS: usize = 1024;
@@ -101,7 +101,7 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    pub fn new(options: RenderCreationOptions) -> Self {
+    pub fn new(options: RenderKit) -> Self {
         let device = options.device;
         let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("terrain"),
@@ -150,7 +150,7 @@ impl Terrain {
         }
     }
 
-    pub fn reload(&mut self, options: RenderCreationOptions) {
+    pub fn reload(&mut self, options: RenderKit) {
         let device = options.device;
         let errors = device.push_error_scope(ErrorFilter::Validation);
         let new = pipeline(options, &self.layout, Shaders::Terrain.source_fs());
@@ -292,7 +292,7 @@ impl Terrain {
 }
 
 fn pipeline(
-    options: RenderCreationOptions,
+    options: RenderKit,
     layout: &BindGroupLayout,
     source: impl Into<std::borrow::Cow<'static, str>>,
 ) -> RenderPipeline {

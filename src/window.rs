@@ -58,15 +58,19 @@ impl ApplicationHandler for MainEventLoop {
             .with_title("Volanik");
 
         let window = Arc::<dyn Window>::from(event_loop.create_window(attr).unwrap());
-        let render = pollster::block_on(Render::new(window.clone(), window.surface_size()));
+        let render = pollster::block_on(Render::new(
+            window.clone(),
+            window.surface_size(),
+            window.scale_factor(),
+        ));
         let pixels_per_point = window.scale_factor() as f32;
         let proxy = event_loop.create_proxy();
         let remote = Remote::start(proxy).unwrap_or_else(|error| {
             log::error!("remote control is unavailable: {error}");
             Remote::disabled()
         });
-        let options = render.options_creation();
-        let overlay = Overlay::new(options.device, options.format, pixels_per_point);
+        let kit = render.kit();
+        let overlay = Overlay::new(kit.device, kit.format, pixels_per_point);
         self.window = Some(MainWindow {
             inner: window,
             drag: MouseDrag::default(),
@@ -160,9 +164,9 @@ impl ApplicationHandler for MainEventLoop {
                         window.main.overlay.toggle_visible();
                     }
                     PhysicalKey::Code(KeyCode::F5) if pressed => {
-                        let options = window.main.render.options_creation();
-                        window.main.skybox.reload(options);
-                        window.main.terrain.reload(options);
+                        let kit = window.main.render.kit();
+                        window.main.skybox.reload(kit);
+                        window.main.terrain.reload(kit);
                     }
                     PhysicalKey::Code(KeyCode::F7) if pressed => {
                         window.main.remote.deactivate();

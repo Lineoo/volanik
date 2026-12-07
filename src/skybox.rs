@@ -1,7 +1,7 @@
 use glam::Vec3A;
 use wgpu::*;
 
-use crate::{render::RenderCreationOptions, scene::Scene, shaders::Shaders};
+use crate::{render::RenderKit, scene::Scene, shaders::Shaders};
 
 pub struct Skybox {
     layout: PipelineLayout,
@@ -50,7 +50,7 @@ impl Default for CloudsUniform {
 }
 
 impl Skybox {
-    pub fn new(options: RenderCreationOptions, camera: &BindGroupLayout) -> Skybox {
+    pub fn new(options: RenderKit, camera: &BindGroupLayout) -> Skybox {
         let device = options.device;
         let errors = device.push_error_scope(ErrorFilter::Validation);
 
@@ -108,7 +108,7 @@ impl Skybox {
         Skybox { layout, pipeline }
     }
 
-    pub fn reload(&mut self, options: RenderCreationOptions) {
+    pub fn reload(&mut self, options: RenderKit) {
         let device = options.device;
         let errors = device.push_error_scope(ErrorFilter::Validation);
 
