@@ -402,101 +402,87 @@ impl OverlayFrame<'_> {
 
     pub fn camera(&mut self, camera: &mut Camera) {
         self.ui.separator();
-        CollapsingHeader::new("相机")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                camera_ui(ui, camera);
-            });
+        CollapsingHeader::new("相机").show(self.ui, |ui| {
+            camera_ui(ui, camera);
+        });
     }
 
     pub fn character(&mut self, character: &mut Character) {
         self.ui.separator();
-        CollapsingHeader::new("操控")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                character_ui(ui, character);
-            });
+        CollapsingHeader::new("操控").show(self.ui, |ui| {
+            character_ui(ui, character);
+        });
     }
 
     pub fn cycle(&mut self, cycle: &mut Cycle) {
         self.ui.separator();
-        CollapsingHeader::new("时间")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                cycle_ui(ui, cycle);
-            });
+        CollapsingHeader::new("时间").show(self.ui, |ui| {
+            cycle_ui(ui, cycle);
+        });
     }
 
     pub fn clouds(&mut self, clouds: &mut CloudsUniform) {
         self.ui.separator();
-        CollapsingHeader::new("体积云")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                clouds_ui(ui, clouds);
-            });
+        CollapsingHeader::new("体积云").show(self.ui, |ui| {
+            clouds_ui(ui, clouds);
+        });
     }
 
     pub fn sound(&mut self, settings: &mut SoundSettings, sound: &Sound) {
         self.ui.separator();
-        CollapsingHeader::new("声音输出")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut settings.muted, "静音 (M)");
-                    ui.separator();
-                    ui.add(Slider::new(&mut settings.master, 0.0..=1.0).text("总音量"));
-                });
-                let kit = sound.kit();
-                ui.label(
-                    RichText::new(format!(
-                        "{}, {} Hz, {} ch",
-                        kit.device, kit.config.sample_rate as f32, kit.config.channels
-                    ))
-                    .small()
-                    .weak(),
-                );
+        CollapsingHeader::new("声音输出").show(self.ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut settings.muted, "静音 (M)");
+                ui.separator();
+                ui.add(Slider::new(&mut settings.master, 0.0..=1.0).text("总音量"));
             });
+            let kit = sound.kit();
+            ui.label(
+                RichText::new(format!(
+                    "{}, {} Hz, {} ch",
+                    kit.device, kit.config.sample_rate as f32, kit.config.channels
+                ))
+                .small()
+                .weak(),
+            );
+        });
     }
 
     pub fn wind(&mut self, wind: &mut WindSettings) {
         self.ui.separator();
-        CollapsingHeader::new("风")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                ui.add(Slider::new(&mut wind.gain, 0.0..=2.0).text("强度"));
-                ui.add(Slider::new(&mut wind.gust, 0.0..=2.0).text("阵风"));
-                ui.add(Slider::new(&mut wind.tone, 0.5..=2.0).text("明亮度"));
-                ui.add_space(4.0);
-                Grid::new("wind_state")
-                    .num_columns(2)
-                    .spacing([8.0, 4.0])
-                    .show(ui, |ui| {
-                        ui.label("海拔");
-                        ui.monospace(format!("{:.0} m", wind.altitude));
-                        ui.end_row();
+        CollapsingHeader::new("风").show(self.ui, |ui| {
+            ui.add(Slider::new(&mut wind.gain, 0.0..=2.0).text("强度"));
+            ui.add(Slider::new(&mut wind.gust, 0.0..=2.0).text("阵风"));
+            ui.add(Slider::new(&mut wind.tone, 0.5..=2.0).text("明亮度"));
+            ui.add_space(4.0);
+            Grid::new("wind_state")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("海拔");
+                    ui.monospace(format!("{:.0} m", wind.altitude));
+                    ui.end_row();
 
-                        ui.label("日照");
-                        ui.monospace(format!("{:+.2}", wind.daylight));
-                        ui.end_row();
+                    ui.label("日照");
+                    ui.monospace(format!("{:+.2}", wind.daylight));
+                    ui.end_row();
 
-                        ui.label("速度");
-                        ui.monospace(format!("{:.0} m/s", wind.speed));
-                        ui.end_row();
+                    ui.label("速度");
+                    ui.monospace(format!("{:.0} m/s", wind.speed));
+                    ui.end_row();
 
-                        ui.label("云量");
-                        ui.monospace(format!("{:.2}", wind.cloud));
-                        ui.end_row();
-                    });
-            });
+                    ui.label("云量");
+                    ui.monospace(format!("{:.2}", wind.cloud));
+                    ui.end_row();
+                });
+        });
     }
 
     pub fn terrain(&mut self, terrain: &mut TerrainSettings, state: &mut Terrain) {
         self.ui.separator();
-        CollapsingHeader::new("地形")
-            .default_open(true)
-            .show(self.ui, |ui| {
-                terrain_ui(ui, terrain, state.stats());
-            });
+        CollapsingHeader::new("地形").show(self.ui, |ui| {
+            terrain_ui(ui, terrain, state.stats());
+        });
     }
 
     pub fn bar(

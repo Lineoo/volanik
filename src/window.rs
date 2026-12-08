@@ -10,7 +10,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Volanik, overlay::Overlay, remote::Remote, render::Render, sound::Sound};
+use crate::{Volanik, remote::Remote, render::Render};
 
 #[derive(Default)]
 pub struct MainEventLoop {
@@ -63,19 +63,15 @@ impl ApplicationHandler for MainEventLoop {
             window.surface_size(),
             window.scale_factor(),
         ));
-        let pixels_per_point = window.scale_factor() as f32;
         let proxy = event_loop.create_proxy();
         let remote = Remote::start(proxy).unwrap_or_else(|error| {
             log::error!("remote control is unavailable: {error}");
             Remote::disabled()
         });
-        let kit = render.kit();
-        let overlay = Overlay::new(kit.device, kit.format, pixels_per_point);
-        let sound = Sound::new();
         self.window = Some(MainWindow {
             inner: window,
             drag: MouseDrag::default(),
-            main: Volanik::create(render, sound, overlay, remote),
+            main: Volanik::create(render, remote),
         });
     }
 

@@ -45,7 +45,7 @@ struct Volanik {
 }
 
 impl Volanik {
-    fn create(render: Render, sound: Sound, overlay: Overlay, remote: Remote) -> Self {
+    fn create(render: Render, remote: Remote) -> Self {
         let control = Control::default();
         let input = Input::default();
 
@@ -55,9 +55,12 @@ impl Volanik {
         let terrain = Terrain::new(render_kit);
         let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
+        let sound = Sound::new();
         let sound_kit = sound.kit();
         let wind = Wind::new(sound_kit, 0x1c93_1ed5);
         let synth = Synth::new(sound_kit);
+        let kit = render.kit();
+        let overlay = Overlay::new(kit.device, kit.format, kit.scale as f32);
 
         Self {
             remote,
