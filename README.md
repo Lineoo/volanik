@@ -15,7 +15,8 @@
 - `overlay` - egui 调试面板
 - `sound` - 声音系统
     - `dsp` - 声音处理
-    - `wind` - 风声
+- `synth` - 声音合成
+- `wind` - 风声
 - `remote` - 远程控制
 
 # 操作 #

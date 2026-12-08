@@ -7,8 +7,9 @@ use glam::{DVec2, EulerRot, Mat3, Mat4, Quat, Vec3};
 
 use crate::{
     skybox::CloudsUniform,
-    sound::{SoundSettings, wind::WindSettings},
+    sound::SoundSettings,
     terrain::TerrainSettings,
+    wind::WindSettings,
     window::Input,
     world::{WorldGroup, WorldUniform},
 };

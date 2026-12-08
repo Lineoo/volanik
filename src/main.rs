@@ -1,15 +1,8 @@
 #![windows_subsystem = "windows"]
 
 use crate::{
-    control::Control,
-    overlay::Overlay,
-    remote::Remote,
-    render::Render,
-    skybox::Skybox,
-    sound::{Sound, synth::Synth, wind::Wind},
-    terrain::Terrain,
-    time::Time,
-    window::Input,
+    control::Control, overlay::Overlay, remote::Remote, render::Render, skybox::Skybox,
+    sound::Sound, synth::Synth, terrain::Terrain, time::Time, wind::Wind, window::Input,
     world::World,
 };
 
@@ -20,8 +13,10 @@ mod render;
 mod shaders;
 mod skybox;
 mod sound;
+pub mod synth;
 mod terrain;
 mod time;
+mod wind;
 mod window;
 mod world;
 

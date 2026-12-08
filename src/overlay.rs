@@ -21,9 +21,10 @@ use crate::{
     remote::Remote,
     render::Render,
     skybox::{CloudsUniform, Skybox},
-    sound::{Sound, SoundSettings, wind::WindSettings},
+    sound::{Sound, SoundSettings},
     terrain::{Terrain, TerrainSettings, TerrainStats},
     time::Time,
+    wind::WindSettings,
 };
 
 const DAY_SECONDS: f64 = 24.0 * 60.0 * 60.0;

@@ -5,9 +5,10 @@ use std::{
 
 use glam::Vec3;
 
-use crate::sound::{Frame, FrameInfo, SoundKit, SoundPass};
-
-use super::dsp::{Noise, PinkNoise, Svf, block_coeff, sample_coeff, smoothstep};
+use crate::sound::{
+    Frame, FrameInfo, SoundKit, SoundPass,
+    dsp::{Noise, PinkNoise, Svf, block_coeff, sample_coeff, smoothstep},
+};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct WindSettings {

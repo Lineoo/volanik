@@ -1,10 +1,15 @@
 use std::sync::{Arc, Mutex};
 
 use crate::sound::{
-    FADE_SECONDS, Frame, GAIN_SMOOTHING, MASTER_SMOOTHING, MIN_SAMPLE_RATE, OUTPUT_GAIN, SoundKit,
-    SoundPass, SoundSettings,
+    Frame, SoundKit, SoundPass, SoundSettings,
     dsp::{DcBlocker, sample_coeff},
 };
+
+const FADE_SECONDS: f32 = 0.6;
+const MASTER_SMOOTHING: f32 = 0.15;
+const GAIN_SMOOTHING: f32 = 0.35;
+const OUTPUT_GAIN: f32 = 0.9;
+const MIN_SAMPLE_RATE: f32 = 8_000.0;
 
 pub struct Synth {
     inner: Arc<Mutex<Inner>>,

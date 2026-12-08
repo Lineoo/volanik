@@ -1,8 +1,6 @@
 //! Procedural ambient sound: a cpal output stream fed by the wind patch.
 
-mod dsp;
-pub mod synth;
-pub mod wind;
+pub mod dsp;
 
 use std::sync::mpsc;
 
@@ -10,12 +8,6 @@ use cpal::{
     Device, FromSample, I24, SampleFormat, SizedSample, Stream, StreamConfig, U24,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-
-const FADE_SECONDS: f32 = 0.6;
-const MASTER_SMOOTHING: f32 = 0.15;
-const GAIN_SMOOTHING: f32 = 0.35;
-const OUTPUT_GAIN: f32 = 0.9;
-const MIN_SAMPLE_RATE: f32 = 8_000.0;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct SoundSettings {
@@ -105,16 +97,16 @@ impl Sound {
 type SoundFunc = Box<dyn FnMut(&mut Frame, &FrameInfo) + Send>;
 
 pub struct SoundPass {
-    ops: Vec<SoundFunc>,
+    pub ops: Vec<SoundFunc>,
 }
 
-struct FrameInfo {
-    sample_rate: f32,
+pub struct FrameInfo {
+    pub sample_rate: f32,
 }
 
-struct Frame {
-    left: f32,
-    right: f32,
+pub struct Frame {
+    pub left: f32,
+    pub right: f32,
 }
 
 fn stream<T: SizedSample + FromSample<f32>>(
