@@ -167,6 +167,7 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::F5) if pressed => {
                         let kit = window.main.render.kit();
                         window.main.skybox.reload(kit);
+                        window.main.cloud.reload(kit);
                         window.main.terrain.reload(kit);
                     }
                     PhysicalKey::Code(KeyCode::F7) if pressed => {

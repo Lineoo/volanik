@@ -17,10 +17,11 @@ use winit::{
 };
 
 use crate::{
+    cloud::{Cloud, CloudsUniform},
     control::{Camera, Character, Control, Cycle},
     remote::Remote,
     render::Render,
-    skybox::{CloudsUniform, Skybox},
+    skybox::Skybox,
     sound::{Sound, SoundSettings},
     terrain::{Terrain, TerrainSettings, TerrainStats},
     time::Time,
@@ -490,6 +491,7 @@ impl OverlayFrame<'_> {
         control: &mut Control,
         render: &Render,
         skybox: &mut Skybox,
+        cloud: &mut Cloud,
         terrain: &mut Terrain,
     ) {
         self.ui.separator();
@@ -503,6 +505,7 @@ impl OverlayFrame<'_> {
             if ui.button("重载 (F5)").clicked() {
                 let kit = render.kit();
                 skybox.reload(kit);
+                cloud.reload(kit);
                 terrain.reload(kit);
             }
         });

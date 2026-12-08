@@ -1,11 +1,12 @@
 #![windows_subsystem = "windows"]
 
 use crate::{
-    control::Control, overlay::Overlay, remote::Remote, render::Render, skybox::Skybox,
-    sound::Sound, synth::Synth, terrain::Terrain, time::Time, wind::Wind, window::Input,
-    world::World,
+    cloud::Cloud, control::Control, overlay::Overlay, remote::Remote, render::Render,
+    skybox::Skybox, sound::Sound, synth::Synth, terrain::Terrain, time::Time, wind::Wind,
+    window::Input, world::World,
 };
 
+mod cloud;
 mod control;
 mod overlay;
 mod remote;
@@ -33,6 +34,7 @@ struct Volanik {
     remote: Remote,
     render: Render,
     skybox: Skybox,
+    cloud: Cloud,
     terrain: Terrain,
     world: World,
     control: Control,
@@ -52,6 +54,7 @@ impl Volanik {
         let render_kit = render.kit();
         let world_layout = World::layout(render_kit.device);
         let skybox = Skybox::new(render_kit, &world_layout);
+        let cloud = Cloud::new(render_kit, &world_layout);
         let terrain = Terrain::new(render_kit);
         let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
@@ -66,6 +69,7 @@ impl Volanik {
             remote,
             render,
             skybox,
+            cloud,
             terrain,
             world,
             control,
@@ -101,6 +105,7 @@ impl Volanik {
                 &mut self.control,
                 &self.render,
                 &mut self.skybox,
+                &mut self.cloud,
                 &mut self.terrain,
             );
         });
@@ -139,6 +144,7 @@ impl Volanik {
         self.render
             .render(&self.remote, &mut self.overlay, |rpass| {
                 self.skybox.draw(rpass, &self.world);
+                self.cloud.draw(rpass, &self.world);
                 self.terrain.draw(rpass);
             });
     }

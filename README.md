@@ -4,10 +4,12 @@
 
 - `shaders/` WGSL 着色器，以及其拼接与热重载
     - `common.wgsl` 噪声，哈希和常量
+    - `atmos.wgsl` 行星与大气
 - `main` - 程序入口
 - `window` - winit 窗口管理和输入管理
 - `render` - GPU 资源管理
-- `skybox` - 天空盒绑定
+- `skybox` - 天空盒与大气渲染
+- `cloud` - 体积云渲染
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
 - `world` - 世界 uniform
 - `control` - 场景参数控制，相机变换

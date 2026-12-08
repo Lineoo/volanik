@@ -6,7 +6,7 @@ use std::{
 use glam::{DVec2, EulerRot, Mat3, Mat4, Quat, Vec3};
 
 use crate::{
-    skybox::CloudsUniform,
+    cloud::CloudsUniform,
     sound::SoundSettings,
     terrain::TerrainSettings,
     wind::WindSettings,
@@ -113,7 +113,6 @@ impl Control {
     }
 
     pub fn world(&self, aspect: f32) -> WorldGroup {
-        let clouds = self.clouds;
         WorldGroup {
             world: WorldUniform {
                 view: self.camera.view(aspect),
@@ -121,7 +120,7 @@ impl Control {
                 time: self.cycle.time.as_secs_f32(),
                 _pad: [0; 3],
             },
-            clouds,
+            clouds: self.clouds,
         }
     }
 

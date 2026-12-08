@@ -1,7 +1,7 @@
 use glam::Mat4;
 use wgpu::*;
 
-use crate::skybox::CloudsUniform;
+use crate::cloud::CloudsUniform;
 
 pub struct World {
     pub buffer: Buffer,
@@ -89,7 +89,7 @@ impl World {
         Self { buffer, group }
     }
 
-    pub fn write(&mut self, device: &Device, queue: &Queue, data: &WorldGroup) {
+    pub fn write(&self, device: &Device, queue: &Queue, data: &WorldGroup) {
         let (offsets, _) = World::offset_size(device);
         queue.write_buffer(&self.buffer, offsets[0], bytemuck::bytes_of(&data.world));
         queue.write_buffer(&self.buffer, offsets[1], bytemuck::bytes_of(&data.clouds));
