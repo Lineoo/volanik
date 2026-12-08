@@ -10,7 +10,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Volanik, remote::Remote, render::Render};
+use crate::{Volanik, VolanikState, remote::Remote, render::Render};
 
 #[derive(Default)]
 pub struct MainEventLoop {
@@ -68,10 +68,11 @@ impl ApplicationHandler for MainEventLoop {
             log::error!("remote control is unavailable: {error}");
             Remote::disabled()
         });
+        let state = VolanikState::default();
         self.window = Some(MainWindow {
             inner: window,
             drag: MouseDrag::default(),
-            main: Volanik::create(render, remote),
+            main: Volanik::create(render, remote, state),
         });
     }
 
@@ -133,7 +134,7 @@ impl ApplicationHandler for MainEventLoop {
             } => {
                 if let Some(start) = &mut window.drag.mouse_start {
                     let delta = DVec2::new(position.x - start.x, position.y - start.y);
-                    window.main.control.mouse_delta(delta);
+                    window.main.state.camera.mouse_delta(delta);
                     *start = position;
                 }
             }
@@ -159,7 +160,7 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::KeyX) => window.main.input.x = pressed,
                     PhysicalKey::Code(KeyCode::ShiftLeft) => window.main.input.shift = pressed,
                     PhysicalKey::Code(KeyCode::KeyM) if pressed => {
-                        window.main.control.sound.muted = !window.main.control.sound.muted;
+                        window.main.state.sound_settings.muted.toggle();
                     }
                     PhysicalKey::Code(KeyCode::F1) if pressed => {
                         window.main.overlay.toggle_visible();

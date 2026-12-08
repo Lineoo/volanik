@@ -17,9 +17,10 @@ use winit::{
 };
 
 use crate::{
+    VolanikState,
     atmos::AtmosUniform,
     cloud::{Cloud, CloudsUniform},
-    control::{Camera, Character, Control, Cycle},
+    control::{Camera, Character, Cycle},
     remote::Remote,
     render::Render,
     skybox::Skybox,
@@ -496,8 +497,8 @@ impl OverlayFrame<'_> {
 
     pub fn bar(
         &mut self,
-        control: &mut Control,
         render: &Render,
+        state: &mut VolanikState,
         skybox: &mut Skybox,
         cloud: &mut Cloud,
         terrain: &mut Terrain,
@@ -505,7 +506,7 @@ impl OverlayFrame<'_> {
         self.ui.separator();
         self.ui.horizontal(|ui| {
             if ui.button("重置").clicked() {
-                control.reset();
+                *state = VolanikState::default();
             }
             if ui.button("隐藏 (F1)").clicked() {
                 ui.close_kind(UiKind::Window);

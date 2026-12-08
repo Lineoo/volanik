@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use glam::Vec3A;
 use wgpu::*;
 
@@ -101,6 +103,12 @@ impl Cloud {
         rpass.set_pipeline(&self.pipeline);
         rpass.set_bind_group(0, &world.group, &[]);
         rpass.draw(0..3, 0..1);
+    }
+}
+
+impl CloudsUniform {
+    pub fn update(&mut self, dt: Duration) {
+        self.noise_offset.x += dt.as_secs_f32() * 100.0;
     }
 }
 

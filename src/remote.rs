@@ -30,7 +30,7 @@ use axum::{
 use serde_json::{Value, json};
 use winit::event_loop::EventLoopProxy;
 
-use crate::{Volanik, control::Control};
+use crate::{Volanik, VolanikState};
 
 const DEFAULT_ADDR: &str = "127.0.0.1:27182";
 
@@ -213,11 +213,10 @@ async fn serve_main(shared: Arc<Shared>) -> std::io::Result<()> {
 
     let public = Router::new()
         .route("/", get(help))
-        .route("/help", get(help))
-        .route("/health", get(health));
+        .route("/help", get(help));
     let gated = Router::new()
         .route("/export", post(export))
-        .route("/control", get(get_control).put(put_control))
+        .route("/state", get(get_state).put(put_state))
         .route("/overlay", get(get_overlay).put(put_overlay))
         .route("/reload", post(reload))
         .layer(middleware::from_fn_with_state(shared.clone(), gate));
@@ -273,6 +272,7 @@ async fn fallback() -> Response {
 }
 
 async fn help(State(shared): State<Arc<Shared>>) -> Response {
+    shared.activate();
     json_response(
         StatusCode::OK,
         json!({
@@ -282,9 +282,9 @@ async fn help(State(shared): State<Arc<Shared>>) -> Response {
             "active": shared.is_active(),
             "uptime": shared.uptime().as_secs_f64(),
             "endpoints": {
-                "GET /health": "activate remote control (first call) and report status",
-                "GET /control": "return the current control state",
-                "PUT /control": "replace the control state with the posted JSON",
+                "GET /help": "show this message and activate remote control",
+                "GET /state": "return the current world state",
+                "PUT /state": "replace the world state with the posted JSON",
                 "GET /overlay": "return whether the debug overlay is visible",
                 "PUT /overlay": "show or hide the debug overlay: {visible}",
                 "POST /export": "render the current frame to a PNG: {path}",
@@ -292,24 +292,12 @@ async fn help(State(shared): State<Arc<Shared>>) -> Response {
             },
             "examples": [
                 "curl http://127.0.0.1:27182/health",
-                "curl http://127.0.0.1:27182/control",
-                "curl -X PUT http://127.0.0.1:27182/control -d @control.json",
+                "curl http://127.0.0.1:27182/state",
+                "curl -X PUT http://127.0.0.1:27182/state -d @state.json",
                 "curl -X PUT http://127.0.0.1:27182/overlay -d '{\"visible\":false}'",
                 "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/headless/volanik.png\"}'",
                 "curl -X POST http://127.0.0.1:27182/reload"
             ]
-        }),
-    )
-}
-
-async fn health(State(shared): State<Arc<Shared>>) -> Response {
-    shared.activate();
-    json_response(
-        StatusCode::OK,
-        json!({
-            "ok": true,
-            "active": shared.is_active(),
-            "uptime": shared.uptime().as_secs_f64(),
         }),
     )
 }
@@ -413,42 +401,42 @@ impl ExportRequest {
     }
 }
 
-async fn get_control(State(shared): State<Arc<Shared>>) -> Response {
+async fn get_state(State(shared): State<Arc<Shared>>) -> Response {
     dispatch(shared, |volanik| {
         json_response(
             StatusCode::OK,
             json!({
                 "ok": true,
-                "control": volanik.control,
+                "state": volanik.state,
             }),
         )
     })
     .await
 }
 
-async fn put_control(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+async fn put_state(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
     let body = match parse_json_body(&body) {
         Ok(body) => body,
         Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
     };
-    let control = match serde_json::from_value::<Control>(body) {
+    let state = match serde_json::from_value::<VolanikState>(body) {
         Ok(control) => control,
         Err(error) => {
             return error_response(
                 StatusCode::BAD_REQUEST,
                 "invalid_control",
-                format!("body is not a valid control state: {error}"),
+                format!("body is not a valid state: {error}"),
             );
         }
     };
 
     dispatch(shared, move |volanik| {
-        volanik.control = control;
+        volanik.state = state;
         json_response(
             StatusCode::OK,
             json!({
                 "ok": true,
-                "control": volanik.control,
+                "state": volanik.state,
             }),
         )
     })

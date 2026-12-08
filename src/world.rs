@@ -1,7 +1,11 @@
 use glam::Mat4;
 use wgpu::*;
 
-use crate::{atmos::AtmosUniform, cloud::CloudsUniform};
+use crate::{
+    atmos::AtmosUniform,
+    cloud::CloudsUniform,
+    control::{Camera, Cycle},
+};
 
 pub struct World {
     pub buffer: Buffer,
@@ -131,5 +135,17 @@ impl World {
             off
         });
         (offsets, offset)
+    }
+}
+
+impl WorldUniform {
+    pub fn new(camera: &Camera, cycle: &Cycle, aspect: f32) -> Self {
+        WorldUniform {
+            view: camera.view(aspect),
+            world: camera.world(),
+            view_projection: camera.view_projection(aspect),
+            time: cycle.time.as_secs_f32(),
+            _pad: [0; 3],
+        }
     }
 }
