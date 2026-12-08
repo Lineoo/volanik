@@ -12,6 +12,7 @@ use crate::{control::Camera, render::RenderKit, shaders::Shaders};
 
 const GRID: u32 = 16;
 const MAX_CHUNKS: usize = 1024;
+const MAX_CACHE: usize = 4096;
 
 const FACES: [(Vec3, Vec3, Vec3); 6] = [
     (Vec3::X, Vec3::Y, Vec3::Z),
@@ -92,11 +93,15 @@ pub struct Terrain {
 
     vertices: Option<Buffer>,
     indices: Option<Buffer>,
+    slot_size: u32,
     index_count: u32,
+    slots: u32,
+    next_slot: u32,
+    free: Vec<u32>,
 
     settings: Option<TerrainSettings>,
     selected: Vec<Node>,
-    cache: HashMap<Node, Mesh>,
+    cache: HashMap<Node, u32>,
     stats: TerrainStats,
 }
 
@@ -142,7 +147,11 @@ impl Terrain {
             group,
             vertices: None,
             indices: None,
+            slot_size: 0,
             index_count: 0,
+            slots: 0,
+            next_slot: 0,
+            free: Vec::new(),
             settings: None,
             selected: Vec::new(),
             cache: HashMap::new(),
@@ -176,7 +185,7 @@ impl Terrain {
         time: f32,
     ) {
         if !settings.enabled {
-            self.index_count = 0;
+            self.selected.clear();
             self.stats = TerrainStats::default();
             return;
         }
@@ -203,6 +212,8 @@ impl Terrain {
         let changed = self.settings != Some(*settings);
         if changed {
             self.cache.clear();
+            self.free.clear();
+            self.next_slot = 0;
             self.settings = Some(*settings);
         }
 
@@ -211,68 +222,102 @@ impl Terrain {
             return;
         }
         self.selected = selected;
-        self.rebuild(device, queue, settings);
+        self.sync(device, queue, settings);
     }
 
-    fn rebuild(&mut self, device: &Device, queue: &Queue, settings: &TerrainSettings) {
-        let mut vertices = Vec::new();
-        let mut indices = Vec::new();
-
-        if self.cache.len() > MAX_CHUNKS * 8 {
-            self.cache.clear();
+    fn sync(&mut self, device: &Device, queue: &Queue, settings: &TerrainSettings) {
+        if self.cache.len() > MAX_CACHE {
+            let selected = &self.selected;
+            let mut free = Vec::new();
+            self.cache.retain(|node, slot| {
+                let keep = selected.binary_search(node).is_ok();
+                if !keep {
+                    free.push(*slot);
+                }
+                keep
+            });
+            self.free.extend(free);
         }
 
-        for node in &self.selected {
-            let mesh = self
-                .cache
-                .entry(*node)
-                .or_insert_with(|| build(*node, settings));
-            let base = vertices.len() as u32;
-            vertices.extend_from_slice(&mesh.vertices);
-            indices.extend(mesh.indices.iter().map(|index| index + base));
+        for index in 0..self.selected.len() {
+            let node = self.selected[index];
+            if self.cache.contains_key(&node) {
+                continue;
+            }
+            let mesh = build(node, settings);
+            if self.indices.is_none() {
+                self.slot_size = mesh.vertices.len() as u32;
+                self.index_count = mesh.indices.len() as u32;
+                self.indices = Some(device.create_buffer(&BufferDescriptor {
+                    label: Some("terrain_indices"),
+                    size: (mesh.indices.len() * size_of::<u32>()) as u64,
+                    usage: BufferUsages::INDEX | BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+                queue.write_buffer(
+                    self.indices.as_ref().unwrap(),
+                    0,
+                    bytemuck::cast_slice(&mesh.indices),
+                );
+            } else {
+                debug_assert_eq!(self.slot_size as usize, mesh.vertices.len());
+                debug_assert_eq!(self.index_count as usize, mesh.indices.len());
+            }
+
+            let slot = self.allocate(device, queue);
+            queue.write_buffer(
+                self.vertices.as_ref().unwrap(),
+                slot as u64 * self.slot_size as u64 * size_of::<Vertex>() as u64,
+                bytemuck::cast_slice(&mesh.vertices),
+            );
+            self.cache.insert(node, slot);
         }
 
-        self.index_count = indices.len() as u32;
-        log::debug!(
-            "terrain: {} chunks, {} vertices, {} triangles",
-            self.selected.len(),
-            vertices.len(),
-            indices.len() / 3
-        );
         self.stats = TerrainStats {
             chunks: self.selected.len(),
-            vertices: vertices.len(),
-            triangles: indices.len() / 3,
+            vertices: self.selected.len() * self.slot_size as usize,
+            triangles: self.selected.len() * self.index_count as usize / 3,
         };
+        log::debug!(
+            "terrain: {} chunks, {} vertices, {} triangles",
+            self.stats.chunks,
+            self.stats.vertices,
+            self.stats.triangles
+        );
+    }
 
-        if vertices.is_empty() {
-            self.vertices = None;
-            self.indices = None;
-            return;
+    fn allocate(&mut self, device: &Device, queue: &Queue) -> u32 {
+        if let Some(slot) = self.free.pop() {
+            return slot;
         }
+        if self.vertices.is_none() {
+            self.slots = 256;
+            self.vertices = Some(self.arena(device, self.slots));
+        } else if self.next_slot == self.slots {
+            let old = self.vertices.take().unwrap();
+            let slots = self.slots * 2;
+            let new = self.arena(device, slots);
+            let size = self.slots as u64 * self.slot_size as u64 * size_of::<Vertex>() as u64;
+            let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("terrain"),
+            });
+            encoder.copy_buffer_to_buffer(&old, 0, &new, 0, size);
+            queue.submit([encoder.finish()]);
+            self.vertices = Some(new);
+            self.slots = slots;
+        }
+        let slot = self.next_slot;
+        self.next_slot += 1;
+        slot
+    }
 
-        self.vertices = Some(device.create_buffer(&BufferDescriptor {
+    fn arena(&self, device: &Device, slots: u32) -> Buffer {
+        device.create_buffer(&BufferDescriptor {
             label: Some("terrain_vertices"),
-            size: (vertices.len() * size_of::<Vertex>()) as u64,
-            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            size: slots as u64 * self.slot_size as u64 * size_of::<Vertex>() as u64,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST | BufferUsages::COPY_SRC,
             mapped_at_creation: false,
-        }));
-        self.indices = Some(device.create_buffer(&BufferDescriptor {
-            label: Some("terrain_indices"),
-            size: (indices.len() * size_of::<u32>()) as u64,
-            usage: BufferUsages::INDEX | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        }));
-        queue.write_buffer(
-            self.vertices.as_ref().unwrap(),
-            0,
-            bytemuck::cast_slice(&vertices),
-        );
-        queue.write_buffer(
-            self.indices.as_ref().unwrap(),
-            0,
-            bytemuck::cast_slice(&indices),
-        );
+        })
     }
 
     pub fn draw(&self, rpass: &mut RenderPass<'_>) {
@@ -287,7 +332,12 @@ impl Terrain {
         rpass.set_bind_group(0, &self.group, &[]);
         rpass.set_vertex_buffer(0, vertices.slice(..));
         rpass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
-        rpass.draw_indexed(0..self.index_count, 0, 0..1);
+        for node in &self.selected {
+            if let Some(slot) = self.cache.get(node) {
+                let base = *slot as i32 * self.slot_size as i32;
+                rpass.draw_indexed(0..self.index_count, base, 0..1);
+            }
+        }
     }
 }
 
