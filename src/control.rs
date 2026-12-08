@@ -6,6 +6,7 @@ use std::{
 use glam::{DVec2, EulerRot, Mat3, Mat4, Quat, Vec3};
 
 use crate::{
+    atmos::AtmosUniform,
     cloud::CloudsUniform,
     sound::SoundSettings,
     terrain::TerrainSettings,
@@ -25,6 +26,7 @@ pub struct Control {
     pub camera: Camera,
     pub cycle: Cycle,
     pub clouds: CloudsUniform,
+    pub atmos: AtmosUniform,
     pub terrain: TerrainSettings,
     pub sound: SoundSettings,
     pub wind: WindSettings,
@@ -122,6 +124,7 @@ impl Control {
                 _pad: [0; 3],
             },
             clouds: self.clouds,
+            atmos: self.atmos,
         }
     }
 

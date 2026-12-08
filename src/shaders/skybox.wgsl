@@ -48,21 +48,21 @@ fn fs_sky(p_near: vec3f, dir_view: vec3f, dir_sun: vec3f) -> vec4f {
     let phase_r = 3.0 / (16.0 * PI) * (1 + dir_cos * dir_cos);
 
     var od_view = 0.0;
-    let ds_view = spherical_intersect(p_near, dir_view, ATMOS_RADIUS) / MARCHING_STEPS;
+    let ds_view = spherical_intersect(p_near, dir_view, atmos.radius) / MARCHING_STEPS;
     for (var i = 0; i < MARCHING_STEPS; i++) {
         let p_view = p_near + dir_view * ds_view * f32(i);
         od_view += atmos_density(p_view) * ds_view;
 
         var od_sun = 0.0;
-        let ds_sun = spherical_intersect(p_view, dir_sun, ATMOS_RADIUS) / LIGHT_STEPS;
+        let ds_sun = spherical_intersect(p_view, dir_sun, atmos.radius) / LIGHT_STEPS;
         for (var j = 0; j < LIGHT_STEPS; j++) {
             let p_sun = p_view + dir_sun * ds_sun * f32(j);
             od_sun += atmos_density(p_sun) * ds_sun;
         }
 
-        let scatter = BETA_RAY * phase_r * atmos_density(p_view);
-        let transmission = exp(-BETA_RAY * (od_view + od_sun));
-        total_rayleigh += transmission * IRRADIATION_RATE * scatter * ds_view;
+        let scatter = atmos.beta_ray * phase_r * atmos_density(p_view);
+        let transmission = exp(-atmos.beta_ray * (od_view + od_sun));
+        total_rayleigh += transmission * atmos.irradiation * scatter * ds_view;
     }
 
     return clamp(vec4f(total_rayleigh, 1.0), vec4f(0), vec4f(1));

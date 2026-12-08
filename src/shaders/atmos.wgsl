@@ -1,3 +1,12 @@
+struct Atmos {
+    @size(16) beta_ray: vec3f,
+    @size(16) irradiation: vec3f,
+    radius: f32,
+    scale_height: f32,
+}
+
+@group(0) @binding(2) var<uniform> atmos: Atmos;
+
 // Planet //
 
 const PLANET_RADIUS = 6371e3;
@@ -37,11 +46,6 @@ fn spherical_height(p: vec3f) -> f32 {
 
 // Atmosphere //
 
-const ATMOS_RADIUS = 100e3;
-const BETA_RAY = vec3f(5.5e-6, 13.0e-6, 22.4e-6);
-const IRRADIATION_RATE = vec3f(20);
-
 fn atmos_density(p: vec3f) -> f32 {
-    const H_RAY = 8000;
-    return exp(-spherical_height(p) / H_RAY);
+    return exp(-spherical_height(p) / atmos.scale_height);
 }

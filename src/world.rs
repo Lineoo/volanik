@@ -1,7 +1,7 @@
 use glam::Mat4;
 use wgpu::*;
 
-use crate::cloud::CloudsUniform;
+use crate::{atmos::AtmosUniform, cloud::CloudsUniform};
 
 pub struct World {
     pub buffer: Buffer,
@@ -11,6 +11,7 @@ pub struct World {
 pub struct WorldGroup {
     pub world: WorldUniform,
     pub clouds: CloudsUniform,
+    pub atmos: AtmosUniform,
 }
 
 #[repr(C)]
@@ -44,6 +45,16 @@ impl World {
                 BindGroupLayoutEntry {
                     binding: 1,
                     visibility: ShaderStages::VERTEX_FRAGMENT,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::FRAGMENT,
                     ty: BindingType::Buffer {
                         ty: BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -85,6 +96,14 @@ impl World {
                         size: None,
                     }),
                 },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::Buffer(BufferBinding {
+                        buffer: &buffer,
+                        offset: offsets[2],
+                        size: None,
+                    }),
+                },
             ],
         });
 
@@ -95,24 +114,22 @@ impl World {
         let (offsets, _) = World::offset_size(device);
         queue.write_buffer(&self.buffer, offsets[0], bytemuck::bytes_of(&data.world));
         queue.write_buffer(&self.buffer, offsets[1], bytemuck::bytes_of(&data.clouds));
+        queue.write_buffer(&self.buffer, offsets[2], bytemuck::bytes_of(&data.atmos));
     }
 
-    fn offset_size(device: &Device) -> ([u64; 2], u64) {
-        let align = device.limits().min_uniform_buffer_offset_alignment;
+    fn offset_size(device: &Device) -> ([u64; 3], u64) {
+        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(1);
+        let sizes = [
+            size_of::<WorldUniform>(),
+            size_of::<CloudsUniform>(),
+            size_of::<AtmosUniform>(),
+        ];
         let mut offset = 0;
-        (
-            std::array::from_fn(|i| {
-                let off = offset;
-                let size = match i {
-                    0 => size_of::<WorldUniform>(),
-                    1 => size_of::<CloudsUniform>(),
-                    _ => unreachable!(),
-                };
-                let size = ((((size as u32).saturating_sub(1)) / align) + align) as u64;
-                offset += size;
-                off
-            }),
-            offset,
-        )
+        let offsets = std::array::from_fn(|i| {
+            let off = offset;
+            offset += (sizes[i] as u64).div_ceil(align) * align;
+            off
+        });
+        (offsets, offset)
     }
 }

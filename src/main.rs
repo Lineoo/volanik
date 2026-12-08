@@ -6,6 +6,7 @@ use crate::{
     window::Input, world::World,
 };
 
+mod atmos;
 mod cloud;
 mod control;
 mod overlay;
@@ -97,6 +98,7 @@ impl Volanik {
             frame.camera(&mut self.control.camera);
             frame.character(&mut self.control.character);
             frame.cycle(&mut self.control.cycle);
+            frame.atmos(&mut self.control.atmos);
             frame.clouds(&mut self.control.clouds);
             frame.terrain(&mut self.control.terrain, &mut self.terrain);
             frame.wind(&mut self.control.wind);

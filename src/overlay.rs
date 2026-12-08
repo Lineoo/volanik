@@ -17,6 +17,7 @@ use winit::{
 };
 
 use crate::{
+    atmos::AtmosUniform,
     cloud::{Cloud, CloudsUniform},
     control::{Camera, Character, Control, Cycle},
     remote::Remote,
@@ -422,6 +423,13 @@ impl OverlayFrame<'_> {
         });
     }
 
+    pub fn atmos(&mut self, atmos: &mut AtmosUniform) {
+        self.ui.separator();
+        CollapsingHeader::new("大气").show(self.ui, |ui| {
+            atmos_ui(ui, atmos);
+        });
+    }
+
     pub fn clouds(&mut self, clouds: &mut CloudsUniform) {
         self.ui.separator();
         CollapsingHeader::new("体积云").show(self.ui, |ui| {
@@ -641,6 +649,77 @@ fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {
         );
     });
     ui.small("Z / X 手动拨动时间");
+}
+
+fn atmos_ui(ui: &mut Ui, atmos: &mut AtmosUniform) {
+    Grid::new("atmos_settings")
+        .num_columns(2)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
+            ui.label("半径");
+            ui.add(
+                DragValue::new(&mut atmos.radius)
+                    .speed(1e3)
+                    .range(10e3..=500e3)
+                    .suffix(" m"),
+            );
+            ui.end_row();
+
+            ui.label("标高");
+            ui.add(
+                DragValue::new(&mut atmos.scale_height)
+                    .speed(100)
+                    .range(500..=20_000)
+                    .suffix(" m"),
+            );
+            ui.end_row();
+
+            ui.label("散射");
+            ui.horizontal(|ui| {
+                ui.add(
+                    DragValue::new(&mut atmos.beta_ray.x)
+                        .speed(1e-6)
+                        .range(0e-6..=100e-6)
+                        .prefix("R "),
+                );
+                ui.add(
+                    DragValue::new(&mut atmos.beta_ray.y)
+                        .speed(1e-6)
+                        .range(0e-6..=100e-6)
+                        .prefix("G "),
+                );
+                ui.add(
+                    DragValue::new(&mut atmos.beta_ray.z)
+                        .speed(1e-6)
+                        .range(0e-6..=100e-6)
+                        .prefix("B "),
+                );
+            });
+            ui.end_row();
+
+            ui.label("辐照");
+            ui.horizontal(|ui| {
+                ui.add(
+                    DragValue::new(&mut atmos.irradiation.x)
+                        .speed(0.1)
+                        .range(0.0..=100.0)
+                        .prefix("R "),
+                );
+                ui.add(
+                    DragValue::new(&mut atmos.irradiation.y)
+                        .speed(0.1)
+                        .range(0.0..=100.0)
+                        .prefix("G "),
+                );
+                ui.add(
+                    DragValue::new(&mut atmos.irradiation.z)
+                        .speed(0.1)
+                        .range(0.0..=100.0)
+                        .prefix("B "),
+                );
+            });
+            ui.end_row();
+        });
 }
 
 fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {

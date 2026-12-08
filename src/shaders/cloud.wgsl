@@ -99,16 +99,16 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
         }
 
         var dens_atmos = 0.0;
-        let ds_atmos = spherical_intersect(p_cloud, dir_sun, ATMOS_RADIUS) / f32(clouds.atmos_step);
+        let ds_atmos = spherical_intersect(p_cloud, dir_sun, atmos.radius) / f32(clouds.atmos_step);
         for (var j = 0; j < clouds.light_step; j++) {
             let p_atmos = p_cloud + dir_sun * ds_atmos * f32(j);
             dens_atmos += atmos_density(p_atmos) * ds_atmos;
         }
 
         let transmission = exp(-(clouds.absorb + clouds.scatter) * (dens + dens_sun));
-        let trans_atmos = exp(-BETA_RAY * dens_atmos);
+        let trans_atmos = exp(-atmos.beta_ray * dens_atmos);
 
-        let this_color = IRRADIATION_RATE * trans_atmos * transmission * sun_phase
+        let this_color = atmos.irradiation * trans_atmos * transmission * sun_phase
             * (clouds.scatter / (clouds.scatter + clouds.absorb))
             * (1.0 - exp(-(clouds.scatter + clouds.absorb) * density * ds));
 

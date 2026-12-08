@@ -10,6 +10,7 @@
 - `render` - GPU 资源管理
 - `skybox` - 天空盒与大气渲染
 - `cloud` - 体积云渲染
+- `atmos` - 大气参数
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
 - `world` - 世界 uniform
 - `control` - 场景参数控制，相机变换
