@@ -370,20 +370,20 @@ pub struct OverlayFrame<'frame> {
 impl OverlayFrame<'_> {
     pub fn header(&mut self, time: &Time, remote: &Remote, render: &Render) {
         self.ui.horizontal(|ui| {
-            let fps_color = if time.fps() >= 55.0 {
+            let fps_color = if time.fps_avg() >= 55.0 {
                 Color32::from_rgb(120, 220, 150)
-            } else if time.fps() >= 30.0 {
+            } else if time.fps_avg() >= 30.0 {
                 Color32::from_rgb(235, 200, 110)
             } else {
                 Color32::from_rgb(235, 120, 120)
             };
             ui.label(
-                RichText::new(format!("{:>4.0} FPS", time.fps()))
+                RichText::new(format!("{:>4.0} FPS", time.fps_avg()))
                     .monospace()
                     .color(fps_color),
             );
             ui.separator();
-            ui.label(RichText::new(format!("{:.2} ms", time.ms())).monospace());
+            ui.label(RichText::new(format!("{:.2} ms", time.ms_avg())).monospace());
             if remote.is_active() {
                 ui.label(RichText::new("远程控制参与").small().weak());
             }

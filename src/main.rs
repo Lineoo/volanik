@@ -83,10 +83,12 @@ impl Volanik {
     fn prepare(&mut self) {
         let dt = self.time.tick();
 
-        match self.overlay.wants_keyboard() {
-            true => self.control.input(&Input::default(), dt),
-            false => self.control.input(&self.input, dt),
-        }
+        let input = match self.overlay.wants_keyboard() {
+            true => &Input::default(),
+            false => &self.input,
+        };
+
+        self.control.update(input, dt);
 
         self.overlay.frame(&self.render, |frame| {
             frame.header(&self.time, &self.remote, &self.render);
@@ -108,6 +110,9 @@ impl Volanik {
         for msg in self.remote.take() {
             msg.consume(self);
         }
+
+        self.wind.write(&self.control.wind, dt);
+        self.synth.write(&self.control.sound);
 
         let kit = self.render.kit();
         self.world.write(

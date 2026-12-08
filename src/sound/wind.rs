@@ -1,15 +1,13 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use glam::Vec3;
 
 use crate::sound::{Frame, FrameInfo, SoundKit, SoundPass};
 
 use super::dsp::{Noise, PinkNoise, Svf, block_coeff, sample_coeff, smoothstep};
-
-const DAY_SECONDS: f32 = 86_400.0;
-const MAX_SPEED: f32 = 1.0e5;
-const MIN_DT: f32 = 1.0e-3;
-const SPEED_SMOOTHING: f32 = 0.25;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct WindSettings {
@@ -49,6 +47,10 @@ impl Wind {
         Wind {
             inner: Arc::new(Mutex::new(Inner::new(kit, seed))),
         }
+    }
+
+    pub fn write(&self, settings: &WindSettings, dt: Duration) {
+        self.inner.lock().unwrap().block(settings, dt.as_secs_f32());
     }
 
     pub fn emit(&self, spass: &mut SoundPass) {
@@ -143,8 +145,9 @@ impl Inner {
         let mut right = self.right.frame(&tone, info.sample_rate);
         left *= 1.0 + self.pan;
         right *= 1.0 - self.pan;
-        frame.left = left;
-        frame.right = right;
+        let amp = self.amp();
+        frame.left = left * amp;
+        frame.right = right * amp;
     }
 }
 

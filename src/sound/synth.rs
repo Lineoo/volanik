@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use crate::sound::{
-    FADE_SECONDS, Frame, GAIN_SMOOTHING, MASTER_SMOOTHING, MIN_SAMPLE_RATE, SoundKit, SoundPass,
+    FADE_SECONDS, Frame, GAIN_SMOOTHING, MASTER_SMOOTHING, MIN_SAMPLE_RATE, OUTPUT_GAIN, SoundKit,
+    SoundPass, SoundSettings,
     dsp::{DcBlocker, sample_coeff},
 };
 
@@ -22,6 +23,15 @@ impl Synth {
             let mut inner = inner.lock().unwrap();
             inner.apply(frame);
         }));
+    }
+
+    pub fn write(&self, settings: &SoundSettings) {
+        let mut inner = self.inner.lock().unwrap();
+        if settings.muted {
+            inner.master_target = 0.0;
+        } else {
+            inner.master_target = settings.master.clamp(0.0, 1.0);
+        }
     }
 }
 
@@ -48,7 +58,7 @@ impl Inner {
             master_target: 0.0,
             master_coeff: sample_coeff(MASTER_SMOOTHING, sample_rate),
             gain: 0.0,
-            gain_target: 0.0,
+            gain_target: OUTPUT_GAIN,
             gain_coeff: sample_coeff(GAIN_SMOOTHING, sample_rate),
             left: DcBlocker::default(),
             right: DcBlocker::default(),

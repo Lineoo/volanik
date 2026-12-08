@@ -4,7 +4,7 @@ use glam::DVec2;
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
-    event::{ButtonSource, ElementState, MouseButton, PointerSource, WindowEvent},
+    event::{ButtonSource, ElementState, KeyEvent, MouseButton, PointerSource, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowAttributes, WindowId},
@@ -145,11 +145,11 @@ impl ApplicationHandler for MainEventLoop {
                 window.drag.mouse_start = None;
             }
             WindowEvent::KeyboardInput {
-                event,
+                event: event @ KeyEvent { repeat: false, .. },
                 is_synthetic: false,
                 ..
             } => {
-                let pressed = event.state == ElementState::Pressed && !event.repeat;
+                let pressed = event.state == ElementState::Pressed;
                 match event.physical_key {
                     PhysicalKey::Code(KeyCode::KeyW) => window.main.input.w = pressed,
                     PhysicalKey::Code(KeyCode::KeyA) => window.main.input.a = pressed,

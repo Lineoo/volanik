@@ -1,4 +1,7 @@
-use std::{f32::consts::FRAC_PI_2, time::Duration};
+use std::{
+    f32::consts::{FRAC_PI_2, TAU},
+    time::Duration,
+};
 
 use glam::{DVec2, EulerRot, Mat3, Mat4, Quat, Vec3};
 
@@ -9,6 +12,11 @@ use crate::{
     window::Input,
     world::{WorldGroup, WorldUniform},
 };
+
+const DAY_SECONDS: f32 = 86_400.0;
+const MAX_SPEED: f32 = 1.0e5;
+const MIN_DT: f32 = 1.0e-3;
+const SPEED_SMOOTHING: f32 = 0.25;
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Control {
@@ -121,9 +129,9 @@ impl Control {
         self.camera.pitch -= delta.y as f32 * 0.001;
     }
 
-    pub fn input(&mut self, input: &Input, dt: Duration) {
+    pub fn update(&mut self, input: &Input, dt: Duration) {
         let mut dir = Vec3::ZERO;
-        let scalar = |x: bool| x.then_some(1f32).unwrap_or(0f32);
+        let scalar = |x: bool| if x { 1f32 } else { 0f32 };
         dir.z -= scalar(input.w);
         dir.z += scalar(input.s);
         dir.x -= scalar(input.a);
@@ -132,7 +140,8 @@ impl Control {
         dir.y += scalar(input.r);
 
         let rot = Mat3::from_quat(self.camera.rotation_yaw());
-        self.camera.translation += rot * dir * self.character.speed * dt.as_secs_f32();
+        let vel = rot * dir * self.character.speed;
+        self.camera.translation += vel * dt.as_secs_f32();
 
         let roll = scalar(input.q) - scalar(input.e);
         self.camera.roll += roll * dt.as_secs_f32();
@@ -143,10 +152,26 @@ impl Control {
         if input.z {
             self.cycle.time = self.cycle.time.saturating_sub(dt * 100);
         }
+
         self.clouds.noise_offset.x += dt.as_secs_f32() * 100.0;
         if !self.cycle.time_paused {
             let scaled = dt.mul_f32(self.cycle.time_scale);
             self.cycle.time = self.cycle.time.saturating_add(scaled);
         }
+
+        let dt = dt.as_secs_f32().max(MIN_DT);
+        let daylight = (self.cycle.time.as_secs_f32() / DAY_SECONDS * TAU).sin();
+
+        self.wind.listener = self.camera.translation;
+        self.wind.speed +=
+            (vel.length().min(MAX_SPEED) - self.wind.speed) * (1.0 - (-dt / SPEED_SMOOTHING).exp());
+        self.wind.altitude = self.camera.translation.z;
+        self.wind.daylight = daylight;
+        self.wind.cloud = if self.clouds.enabled > 0.5 {
+            self.clouds.density
+        } else {
+            0.0
+        };
+        self.wind.yaw = self.camera.yaw;
     }
 }

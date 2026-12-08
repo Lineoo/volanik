@@ -11,14 +11,13 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
-const MIN_DT: f32 = 1.0e-3;
 const FADE_SECONDS: f32 = 0.6;
 const MASTER_SMOOTHING: f32 = 0.15;
 const GAIN_SMOOTHING: f32 = 0.35;
 const OUTPUT_GAIN: f32 = 0.9;
 const MIN_SAMPLE_RATE: f32 = 8_000.0;
 
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SoundSettings {
     pub master: f32,
     pub muted: bool,
