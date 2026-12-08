@@ -10,7 +10,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Volanik, overlay::Overlay, remote::Remote, render::Render};
+use crate::{Volanik, overlay::Overlay, remote::Remote, render::Render, sound::Sound};
 
 #[derive(Default)]
 pub struct MainEventLoop {
@@ -71,10 +71,11 @@ impl ApplicationHandler for MainEventLoop {
         });
         let kit = render.kit();
         let overlay = Overlay::new(kit.device, kit.format, pixels_per_point);
+        let sound = Sound::new();
         self.window = Some(MainWindow {
             inner: window,
             drag: MouseDrag::default(),
-            main: Volanik::create(render, overlay, remote),
+            main: Volanik::create(render, sound, overlay, remote),
         });
     }
 
@@ -104,6 +105,7 @@ impl ApplicationHandler for MainEventLoop {
             WindowEvent::RedrawRequested => {
                 window.main.prepare();
                 window.main.draw();
+                window.main.play();
                 if !window.main.remote.is_active() {
                     window.inner.request_redraw();
                 }
@@ -147,7 +149,7 @@ impl ApplicationHandler for MainEventLoop {
                 is_synthetic: false,
                 ..
             } => {
-                let pressed = event.state == ElementState::Pressed;
+                let pressed = event.state == ElementState::Pressed && !event.repeat;
                 match event.physical_key {
                     PhysicalKey::Code(KeyCode::KeyW) => window.main.input.w = pressed,
                     PhysicalKey::Code(KeyCode::KeyA) => window.main.input.a = pressed,
@@ -160,6 +162,9 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::KeyZ) => window.main.input.z = pressed,
                     PhysicalKey::Code(KeyCode::KeyX) => window.main.input.x = pressed,
                     PhysicalKey::Code(KeyCode::ShiftLeft) => window.main.input.shift = pressed,
+                    PhysicalKey::Code(KeyCode::KeyM) if pressed => {
+                        window.main.control.sound.muted = !window.main.control.sound.muted;
+                    }
                     PhysicalKey::Code(KeyCode::F1) if pressed => {
                         window.main.overlay.toggle_visible();
                     }

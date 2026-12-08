@@ -4,6 +4,7 @@ use glam::{DVec2, EulerRot, Mat3, Mat4, Quat, Vec3};
 
 use crate::{
     skybox::CloudsUniform,
+    sound::{SoundSettings, wind::WindSettings},
     terrain::TerrainSettings,
     window::Input,
     world::{WorldGroup, WorldUniform},
@@ -16,6 +17,8 @@ pub struct Control {
     pub cycle: Cycle,
     pub clouds: CloudsUniform,
     pub terrain: TerrainSettings,
+    pub sound: SoundSettings,
+    pub wind: WindSettings,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

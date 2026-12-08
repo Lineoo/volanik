@@ -50,8 +50,8 @@ impl Default for CloudsUniform {
 }
 
 impl Skybox {
-    pub fn new(options: RenderKit, camera: &BindGroupLayout) -> Skybox {
-        let device = options.device;
+    pub fn new(kit: RenderKit, camera: &BindGroupLayout) -> Skybox {
+        let device = kit.device;
         let errors = device.push_error_scope(ErrorFilter::Validation);
 
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -90,13 +90,13 @@ impl Skybox {
                 stencil: StencilState::default(),
                 bias: DepthBiasState::default(),
             }),
-            multisample: options.multisample,
+            multisample: kit.multisample,
             fragment: Some(FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: PipelineCompilationOptions::default(),
                 targets: &[Some(ColorTargetState {
-                    format: options.format,
+                    format: kit.format,
                     blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: ColorWrites::default(),
                 })],

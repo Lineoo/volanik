@@ -1,8 +1,16 @@
 #![windows_subsystem = "windows"]
 
 use crate::{
-    control::Control, overlay::Overlay, remote::Remote, render::Render, skybox::Skybox,
-    terrain::Terrain, time::Time, window::Input, world::World,
+    control::Control,
+    overlay::Overlay,
+    remote::Remote,
+    render::Render,
+    skybox::Skybox,
+    sound::{Sound, synth::Synth, wind::Wind},
+    terrain::Terrain,
+    time::Time,
+    window::Input,
+    world::World,
 };
 
 mod control;
@@ -11,6 +19,7 @@ mod remote;
 mod render;
 mod shaders;
 mod skybox;
+mod sound;
 mod terrain;
 mod time;
 mod window;
@@ -35,19 +44,25 @@ struct Volanik {
     input: Input,
     overlay: Overlay,
     time: Time,
+    sound: Sound,
+    wind: Wind,
+    synth: Synth,
 }
 
 impl Volanik {
-    fn create(render: Render, overlay: Overlay, remote: Remote) -> Self {
+    fn create(render: Render, sound: Sound, overlay: Overlay, remote: Remote) -> Self {
         let control = Control::default();
         let input = Input::default();
 
-        let kit = render.kit();
-        let world_layout = World::layout(kit.device);
-        let skybox = Skybox::new(kit, &world_layout);
-        let terrain = Terrain::new(kit);
-        let world = World::new(kit.device, &world_layout);
+        let render_kit = render.kit();
+        let world_layout = World::layout(render_kit.device);
+        let skybox = Skybox::new(render_kit, &world_layout);
+        let terrain = Terrain::new(render_kit);
+        let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
+        let sound_kit = sound.kit();
+        let wind = Wind::new(sound_kit, 0x1c93_1ed5);
+        let synth = Synth::new(sound_kit);
 
         Self {
             remote,
@@ -59,6 +74,9 @@ impl Volanik {
             input,
             overlay,
             time,
+            sound,
+            wind,
+            synth,
         }
     }
 
@@ -74,9 +92,11 @@ impl Volanik {
             frame.header(&self.time, &self.remote, &self.render);
             frame.camera(&mut self.control.camera);
             frame.character(&mut self.control.character);
-            frame.clouds(&mut self.control.clouds);
             frame.cycle(&mut self.control.cycle);
+            frame.clouds(&mut self.control.clouds);
             frame.terrain(&mut self.control.terrain, &mut self.terrain);
+            frame.wind(&mut self.control.wind);
+            frame.sound(&mut self.control.sound, &self.sound);
             frame.bar(
                 &mut self.control,
                 &self.render,
@@ -103,6 +123,13 @@ impl Volanik {
             kit.aspect_ratio(),
             self.control.cycle.time.as_secs_f32(),
         );
+    }
+
+    fn play(&self) {
+        self.sound.play(move |spass| {
+            self.wind.emit(spass);
+            self.synth.apply(spass);
+        });
     }
 
     fn draw(&mut self) {
