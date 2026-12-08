@@ -117,6 +117,7 @@ impl Control {
             world: WorldUniform {
                 view: self.camera.view(aspect),
                 world: self.camera.world(),
+                view_projection: self.camera.view_projection(aspect),
                 time: self.cycle.time.as_secs_f32(),
                 _pad: [0; 3],
             },

@@ -119,7 +119,7 @@ fn pipeline(kit: RenderKit, layout: &PipelineLayout, shader: &ShaderModule) -> R
             depth_stencil: Some(DepthStencilState {
                 format: TextureFormat::Depth32Float,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(CompareFunction::Always),
+                depth_compare: Some(CompareFunction::Less),
                 stencil: StencilState::default(),
                 bias: DepthBiasState::default(),
             }),

@@ -3,6 +3,11 @@ struct VertexOutput {
     @location(0) ndc: vec2f,
 }
 
+struct Fragment {
+    @location(0) color: vec4f,
+    @builtin(frag_depth) depth: f32,
+}
+
 struct Clouds {
     @size(16) noise_scale: vec3f,
     @size(16) noise_offset: vec3f,
@@ -34,9 +39,9 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 }
 
 @fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4f {
+fn fs_main(in: VertexOutput) -> Fragment {
     if clouds.enabled < 0.5 {
-        return vec4f(0);
+        return Fragment(vec4f(0), 1.0);
     }
 
     const DAY_CYCLE = 24 * 60 * 60;
@@ -62,21 +67,27 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
 
 // Clouds //
 
-fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
+fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     let sun_phase = henyey_greenstein(dot(dir, dir_sun), clouds.ior);
 
     var color = vec3f();
     var dens = 0.0;
+    var depth = 1.0;
+    var hit = false;
     let s_low = spherical_intersect_bi(p, dir, 4000);
     let s_high = spherical_intersect_bi(p, dir, 10000);
     var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
-    if s > 300e3 { return vec4f(); }
+    if s > 300e3 { return Fragment(vec4f(0), 1.0); }
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
     let interval = mix(0.5, hash13(dir * 21.3 + fract(world.time * 10.0)), clouds.random);
     for (var i = 0; i < clouds.step; i++) {
         let ds = clouds.dist * f32((i + 1) * (i + 1)) / noum;
         let p_cloud = p + dir * (s + ds * interval);
         let density = cloud_density(p_cloud);
+        if !hit && density > 0.0 {
+            depth = clip_depth(p_cloud);
+            hit = true;
+        }
 
         var dens_sun = 0.0;
         var s_sun = clouds.light_dist / f32(clouds.light_step) * hash13(dir * 63.22);
@@ -108,7 +119,12 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> vec4f {
 
     let transmission = exp(-(clouds.absorb + clouds.scatter) * dens);
     let a = 1 - transmission;
-    return vec4f(color, a);
+    return Fragment(vec4f(color, a), depth);
+}
+
+fn clip_depth(p: vec3f) -> f32 {
+    let clip = world.view_projection * vec4f(p, 1.0);
+    return clamp(clip.z / clip.w, 0.0, 1.0);
 }
 
 // c: cos(t), g: IOR

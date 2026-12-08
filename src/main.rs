@@ -144,8 +144,8 @@ impl Volanik {
         self.render
             .render(&self.remote, &mut self.overlay, |rpass| {
                 self.skybox.draw(rpass, &self.world);
-                self.cloud.draw(rpass, &self.world);
                 self.terrain.draw(rpass);
+                self.cloud.draw(rpass, &self.world);
             });
     }
 }

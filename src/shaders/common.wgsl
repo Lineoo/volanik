@@ -1,6 +1,7 @@
 struct World {
     view: mat4x4f,
     world: mat4x4f,
+    view_projection: mat4x4f,
     time: f32,
 }
 

@@ -20,6 +20,8 @@ pub struct WorldUniform {
     pub view: Mat4,
     /// camera -> world
     pub world: Mat4,
+    /// world -> ndc
+    pub view_projection: Mat4,
     pub time: f32,
     pub _pad: [u32; 3],
 }
