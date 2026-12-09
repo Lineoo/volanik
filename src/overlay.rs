@@ -19,7 +19,7 @@ use winit::{
 use crate::{
     atmos::AtmosUniform,
     cloud::CloudsUniform,
-    control::{Camera, Character, Cycle},
+    control::{Camera, Character, ControlMode, Cycle},
     remote::Remote,
     render::Render,
     sound::{Sound, SoundSettings},
@@ -564,15 +564,30 @@ fn camera_ui(ui: &mut Ui, camera: &mut Camera) {
 }
 
 fn character_ui(ui: &mut Ui, character: &mut Character) {
-    ui.horizontal(|ui| {
-        ui.label("速度");
-        ui.add(
-            DragValue::new(&mut character.speed)
-                .speed(10.0)
-                .range(1.0..=100_000.0)
-                .suffix(" m/s"),
-        );
-    });
+    Grid::new("camera_position")
+        .num_columns(2)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
+            match &mut character.control {
+                ControlMode::Floating { speed } => {
+                    ui.small("控制模式：悬浮");
+                    ui.end_row();
+                    ui.label("速度");
+                    ui.add(
+                        DragValue::new(speed)
+                            .speed(10.0)
+                            .range(1.0..=100_000.0)
+                            .suffix(" m/s"),
+                    );
+                    ui.end_row();
+                }
+            }
+            ui.label("鼠标灵敏度");
+            ui.add(Slider::new(
+                &mut character.mouse_sensitivity,
+                0.1e-3..=2.0e-3,
+            ));
+        });
 }
 
 fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {

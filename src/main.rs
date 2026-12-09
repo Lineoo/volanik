@@ -32,6 +32,7 @@ mod time;
 mod wind;
 mod window;
 mod world;
+pub mod math;
 
 fn main() {
     env_logger::init();

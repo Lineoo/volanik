@@ -149,6 +149,14 @@ impl ApplicationHandler for MainEventLoop {
                     } else if state == ElementState::Released {
                         window.mouse.drag = None;
                     }
+                } else if button == MouseButton::Right {
+                    if state == ElementState::Pressed {
+                        if !window.main.overlay.wants_pointer() {
+                            window.main.state.character.focus = true;
+                        }
+                    } else if state == ElementState::Released {
+                        window.main.state.character.focus = false;
+                    }
                 }
             }
             WindowEvent::PointerMoved {
