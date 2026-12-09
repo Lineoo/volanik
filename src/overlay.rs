@@ -496,11 +496,11 @@ impl OverlayFrame<'_> {
     pub fn bar(&mut self, reset: impl FnOnce(), reload: impl FnOnce()) {
         self.ui.separator();
         self.ui.horizontal(|ui| {
-            if ui.button("重置").clicked() {
-                reset();
-            }
             if ui.button("隐藏 (F1)").clicked() {
                 ui.close_kind(UiKind::Window);
+            }
+            if ui.button("重置（F4）").clicked() {
+                reset();
             }
             if ui.button("重载 (F5)").clicked() {
                 reload();
@@ -542,47 +542,10 @@ fn camera_ui(ui: &mut Ui, camera: &mut Camera) {
 
             ui.label("朝向");
             ui.horizontal(|ui| {
-                let mut yaw = camera.yaw.to_degrees();
-                let mut pitch = camera.pitch.to_degrees();
-                let mut roll = camera.roll.to_degrees();
-                let yaw_changed = ui
-                    .add(
-                        DragValue::new(&mut yaw)
-                            .speed(0.5)
-                            .suffix("°")
-                            .clamp_existing_to_range(false),
-                    )
-                    .on_hover_text("偏航 Yaw")
-                    .changed();
-                let pitch_changed = ui
-                    .add(
-                        DragValue::new(&mut pitch)
-                            .speed(0.5)
-                            .suffix("°")
-                            .range(0.0..=180.0)
-                            .clamp_existing_to_range(false),
-                    )
-                    .on_hover_text("俯仰 Pitch")
-                    .changed();
-                let roll_changed = ui
-                    .add(
-                        DragValue::new(&mut roll)
-                            .speed(0.5)
-                            .suffix("°")
-                            .range(-180.0..=180.0)
-                            .clamp_existing_to_range(false),
-                    )
-                    .on_hover_text("翻滚 Roll")
-                    .changed();
-                if yaw_changed {
-                    camera.yaw = yaw.rem_euclid(360.0).to_radians();
-                }
-                if pitch_changed {
-                    camera.pitch = pitch.to_radians();
-                }
-                if roll_changed {
-                    camera.roll = roll.to_radians();
-                }
+                ui.add(DragValue::new(&mut camera.rot.x).prefix("X ").speed(0.02));
+                ui.add(DragValue::new(&mut camera.rot.y).prefix("Y ").speed(0.02));
+                ui.add(DragValue::new(&mut camera.rot.z).prefix("Z ").speed(0.02));
+                ui.add(DragValue::new(&mut camera.rot.w).prefix("W ").speed(0.02));
             });
             ui.end_row();
         });

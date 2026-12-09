@@ -4,10 +4,13 @@ use glam::DVec2;
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
-    event::{ButtonSource, ElementState, KeyEvent, MouseButton, PointerSource, WindowEvent},
+    event::{
+        ButtonSource, DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta,
+        PointerSource, WindowEvent,
+    },
     event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
-    window::{Window, WindowAttributes, WindowId},
+    window::{CursorGrabMode, Window, WindowAttributes, WindowId},
 };
 
 use crate::{Volanik, VolanikState, remote::Remote, render::Render};
@@ -19,13 +22,14 @@ pub struct MainEventLoop {
 
 struct MainWindow {
     inner: Arc<dyn Window>,
-    drag: MouseDrag,
+    mouse: Mouse,
     main: Volanik,
 }
 
 #[derive(Default)]
-struct MouseDrag {
-    mouse_start: Option<PhysicalPosition<f64>>,
+struct Mouse {
+    drag: Option<PhysicalPosition<f64>>,
+    lock: bool,
 }
 
 #[derive(Default)]
@@ -40,7 +44,6 @@ pub struct Input {
     pub f: bool,
     pub z: bool,
     pub x: bool,
-    pub shift: bool,
 }
 
 impl MainEventLoop {
@@ -71,7 +74,7 @@ impl ApplicationHandler for MainEventLoop {
         let state = VolanikState::default();
         self.window = Some(MainWindow {
             inner: window,
-            drag: MouseDrag::default(),
+            mouse: Mouse::default(),
             main: Volanik::create(render, remote, state),
         });
     }
@@ -79,6 +82,27 @@ impl ApplicationHandler for MainEventLoop {
     fn proxy_wake_up(&mut self, _event_loop: &dyn ActiveEventLoop) {
         if let Some(window) = &self.window {
             window.inner.request_redraw();
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &dyn ActiveEventLoop,
+        _device_id: Option<DeviceId>,
+        event: DeviceEvent,
+    ) {
+        let Some(window) = &mut self.window else {
+            return;
+        };
+
+        match event {
+            DeviceEvent::PointerMotion { delta } => {
+                if window.mouse.lock {
+                    (window.main.state.camera)
+                        .mouse_delta(&window.main.state.character, -DVec2::from(delta));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -120,10 +144,10 @@ impl ApplicationHandler for MainEventLoop {
                 if button == MouseButton::Left {
                     if state == ElementState::Pressed {
                         if !window.main.overlay.wants_pointer() {
-                            window.drag.mouse_start = Some(position);
+                            window.mouse.drag = Some(position);
                         }
                     } else if state == ElementState::Released {
-                        window.drag.mouse_start = None;
+                        window.mouse.drag = None;
                     }
                 }
             }
@@ -132,15 +156,24 @@ impl ApplicationHandler for MainEventLoop {
                 source: PointerSource::Mouse,
                 ..
             } => {
-                if let Some(start) = &mut window.drag.mouse_start {
+                if let Some(start) = &mut window.mouse.drag {
                     let delta = DVec2::new(position.x - start.x, position.y - start.y);
-                    window.main.state.camera.mouse_delta(delta);
+                    (window.main.state.camera).mouse_delta(&window.main.state.character, delta);
                     *start = position;
                 }
             }
             WindowEvent::PointerLeft { .. } => {
-                window.drag.mouse_start = None;
+                window.mouse.drag = None;
             }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(_, v) => {
+                    window.main.state.character.mouse_scroll(v * 20.0);
+                }
+                MouseScrollDelta::PixelDelta(p) => {
+                    window.main.state.character.mouse_scroll(p.y as f32);
+                }
+                _ => {}
+            },
             WindowEvent::KeyboardInput {
                 event: event @ KeyEvent { repeat: false, .. },
                 is_synthetic: false,
@@ -158,12 +191,23 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::KeyF) => window.main.input.f = pressed,
                     PhysicalKey::Code(KeyCode::KeyZ) => window.main.input.z = pressed,
                     PhysicalKey::Code(KeyCode::KeyX) => window.main.input.x = pressed,
-                    PhysicalKey::Code(KeyCode::ShiftLeft) => window.main.input.shift = pressed,
                     PhysicalKey::Code(KeyCode::KeyM) if pressed => {
                         window.main.state.sound_settings.muted.toggle();
                     }
                     PhysicalKey::Code(KeyCode::F1) if pressed => {
                         window.main.overlay.toggle_visible();
+                    }
+                    PhysicalKey::Code(KeyCode::F2) if pressed => {
+                        window.mouse.lock.toggle();
+                        if window.mouse.lock {
+                            let _ = window.inner.set_cursor_grab(CursorGrabMode::Locked);
+                        } else {
+                            let _ = window.inner.set_cursor_grab(CursorGrabMode::None);
+                        }
+                        window.inner.set_cursor_visible(!window.mouse.lock);
+                    }
+                    PhysicalKey::Code(KeyCode::F4) if pressed => {
+                        window.main.state = VolanikState::default();
                     }
                     PhysicalKey::Code(KeyCode::F5) if pressed => {
                         window.main.reload();

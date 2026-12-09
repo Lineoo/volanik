@@ -48,7 +48,7 @@ impl Default for TerrainSettings {
             frequency: 100.0,
             seed: 0.0,
             lod: 0.45,
-            max_depth: 14,
+            max_depth: 6,
         }
     }
 }

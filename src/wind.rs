@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use crate::{
     cloud::CloudsUniform,
@@ -71,7 +71,7 @@ impl WindSettings {
         } else {
             0.0
         };
-        self.yaw = camera.yaw;
+        self.yaw = camera.rot.angle_between(Quat::IDENTITY);
     }
 }
 
