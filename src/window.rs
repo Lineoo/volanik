@@ -202,6 +202,9 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::KeyM) if pressed => {
                         window.main.state.sound_settings.muted.toggle();
                     }
+                    PhysicalKey::Code(KeyCode::KeyG) if pressed => {
+                        window.main.state.character.switch_control();
+                    }
                     PhysicalKey::Code(KeyCode::F1) if pressed => {
                         window.main.overlay.toggle_visible();
                     }

@@ -4,6 +4,12 @@ use glam::{DVec2, EulerRot, Mat4, Quat, Vec3};
 
 use crate::{math::block_coeff, window::Input};
 
+const AIR_SCALE_HEIGHT: f32 = 8_000.0;
+const LIFT_ZERO: f32 = 0.4;
+const LIFT_SLOPE: f32 = 4.0;
+const LIFT_LIMIT: f32 = 1.5;
+const INDUCED_DRAG: f32 = 0.1;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Character {
     pub camera_hold_speed: f32,
@@ -19,7 +25,16 @@ pub struct Character {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum ControlMode {
-    Floating { speed: f32 },
+    Floating {
+        speed: f32,
+    },
+    Gliding {
+        thrust: f32,
+        gravity: f32,
+        lift: f32,
+        drag: f32,
+        momentum: Vec3,
+    },
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -97,23 +112,13 @@ impl Camera {
         self.rot *= Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0);
     }
 
-    pub fn update(&mut self, character: &Character, input: &Input, dt: Duration) -> Vec3 {
-        let mut dir = Vec3::ZERO;
+    pub fn update(&mut self, character: &mut Character, input: &Input, dt: Duration) -> Vec3 {
         let scalar = |x: bool| if x { 1f32 } else { 0f32 };
-        dir.z -= scalar(input.w);
-        dir.z += scalar(input.s);
-        dir.x -= scalar(input.a);
-        dir.x += scalar(input.d);
-        dir.y -= scalar(input.f);
-        dir.y += scalar(input.r);
-
-        self.rot *= Quat::from_axis_angle(
-            Vec3::Z,
-            -(self.rot * Vec3::X).dot(Vec3::Z) * FRAC_PI_2 * character.camera_hold_speed,
+        let dir = Vec3::new(
+            scalar(input.d) - scalar(input.a),
+            scalar(input.r) - scalar(input.f),
+            scalar(input.s) - scalar(input.w),
         );
-
-        let roll = (scalar(input.q) - scalar(input.e)) * character.roll_speed;
-        self.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
 
         let target_fov = match character.focus {
             true => character.focus_fov,
@@ -121,14 +126,58 @@ impl Camera {
         };
         self.fov += (target_fov - self.fov) * block_coeff(dt.as_secs_f32(), character.focus_tau);
 
-        let angle = (self.rot * Vec3::Y).angle_to(Vec3::Z, self.rot * Vec3::X);
-        let horizon = self.rot * Quat::from_axis_angle(Vec3::X, angle);
-
-        match character.control {
+        let dt = dt.as_secs_f32();
+        match &mut character.control {
             ControlMode::Floating { speed } => {
-                let vel = horizon * dir * speed;
-                self.translation += vel * dt.as_secs_f32();
+                self.rot *= Quat::from_axis_angle(
+                    Vec3::Z,
+                    -(self.rot * Vec3::X).dot(Vec3::Z) * FRAC_PI_2 * character.camera_hold_speed,
+                );
+
+                let roll = (scalar(input.q) - scalar(input.e)) * character.roll_speed;
+                self.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
+
+                let angle = (self.rot * Vec3::Y).angle_to(Vec3::Z, self.rot * Vec3::X);
+                let horizon = self.rot * Quat::from_axis_angle(Vec3::X, angle);
+
+                let vel = horizon * dir * *speed;
+                self.translation += vel * dt;
                 vel
+            }
+            ControlMode::Gliding {
+                thrust,
+                gravity,
+                lift,
+                drag,
+                momentum,
+            } => {
+                let roll = (scalar(input.q) - scalar(input.e)) * character.roll_speed;
+                self.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
+
+                let speed = momentum.length();
+                let heading = *momentum / speed.max(1.0e-3);
+                let up = self.rot * Vec3::Y;
+
+                let alpha = (-up.dot(heading)).clamp(-1.0, 1.0).asin();
+                let cl = (LIFT_ZERO + LIFT_SLOPE * alpha).clamp(-LIFT_LIMIT, LIFT_LIMIT);
+                let stall = alpha.cos();
+                let density = (-self.translation.z.max(0.0) / AIR_SCALE_HEIGHT).exp();
+                let drag_coeff = *drag + INDUCED_DRAG * cl * cl;
+                let lift_dir = (up - heading * up.dot(heading)).normalize_or_zero();
+                let thrust_dir = self.rot * dir * *thrust;
+
+                let steps = (dt / 0.05).ceil().max(1.0) as u32;
+                let step = dt / steps as f32;
+                for _ in 0..steps {
+                    let q = 0.5 * density * momentum.length_squared();
+                    *momentum += (lift_dir * (q * *lift * cl * stall)
+                        - heading * (q * *lift * drag_coeff)
+                        - Vec3::Z * *gravity)
+                        * step;
+                    *momentum += thrust_dir * step;
+                    self.translation += *momentum * step;
+                }
+                *momentum
             }
         }
     }
@@ -136,11 +185,28 @@ impl Camera {
 
 impl Character {
     pub fn mouse_scroll(&mut self, delta: f32) {
+        let factor = (delta * self.scroll_sensitivity).exp();
         match &mut self.control {
             ControlMode::Floating { speed } => {
-                *speed *= (delta * self.scroll_sensitivity).exp();
+                *speed *= factor;
+            }
+            ControlMode::Gliding { thrust, .. } => {
+                *thrust *= factor;
             }
         }
+    }
+
+    pub fn switch_control(&mut self) {
+        self.control = match self.control {
+            ControlMode::Floating { .. } => ControlMode::Gliding {
+                thrust: 20.0,
+                gravity: 9.81,
+                lift: 0.05,
+                drag: 0.02,
+                momentum: Vec3::ZERO,
+            },
+            ControlMode::Gliding { .. } => ControlMode::Floating { speed: 1000.0 },
+        };
     }
 }
 

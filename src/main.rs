@@ -20,19 +20,19 @@ use crate::{
 mod atmos;
 mod cloud;
 mod control;
+mod math;
 mod overlay;
 mod remote;
 mod render;
 mod shaders;
 mod skybox;
 mod sound;
-pub mod synth;
+mod synth;
 mod terrain;
 mod time;
 mod wind;
 mod window;
 mod world;
-pub mod math;
 
 fn main() {
     env_logger::init();
@@ -114,7 +114,7 @@ impl Volanik {
             false => &self.input,
         };
 
-        let vel = self.state.camera.update(&self.state.character, input, dt);
+        let vel = (self.state.camera).update(&mut self.state.character, input, dt);
         self.state.cycle.update(input, dt);
         self.state.clouds_uniform.update(dt);
         self.state.wind_settings.update(

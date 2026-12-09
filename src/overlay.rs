@@ -499,7 +499,7 @@ impl OverlayFrame<'_> {
             if ui.button("隐藏 (F1)").clicked() {
                 ui.close_kind(UiKind::Window);
             }
-            if ui.button("重置（F4）").clicked() {
+            if ui.button("重置 (F4)").clicked() {
                 reset();
             }
             if ui.button("重载 (F5)").clicked() {
@@ -579,6 +579,46 @@ fn character_ui(ui: &mut Ui, character: &mut Character) {
                             .range(1.0..=100_000.0)
                             .suffix(" m/s"),
                     );
+                    ui.end_row();
+                }
+                ControlMode::Gliding {
+                    thrust,
+                    gravity,
+                    lift,
+                    drag,
+                    momentum,
+                } => {
+                    ui.small("控制模式：滑翔");
+                    ui.end_row();
+                    ui.label("推力");
+                    ui.add(
+                        DragValue::new(thrust)
+                            .speed(1.0)
+                            .range(0.0..=200.0)
+                            .suffix(" m/s²"),
+                    );
+                    ui.end_row();
+                    ui.label("重力");
+                    ui.add(
+                        DragValue::new(gravity)
+                            .speed(0.1)
+                            .range(0.0..=50.0)
+                            .suffix(" m/s²"),
+                    );
+                    ui.end_row();
+                    ui.label("升力");
+                    ui.add(
+                        DragValue::new(lift)
+                            .speed(1e-3)
+                            .range(0.0..=0.5)
+                            .suffix(" m²/kg"),
+                    );
+                    ui.end_row();
+                    ui.label("阻力");
+                    ui.add(DragValue::new(drag).speed(1e-3).range(0.0..=1.0));
+                    ui.end_row();
+                    ui.label("速度");
+                    ui.monospace(format!("{:.0} m/s", momentum.length()));
                     ui.end_row();
                 }
             }
