@@ -17,13 +17,11 @@ use winit::{
 };
 
 use crate::{
-    VolanikState,
     atmos::AtmosUniform,
-    cloud::{Cloud, CloudsUniform},
+    cloud::CloudsUniform,
     control::{Camera, Character, Cycle},
     remote::Remote,
     render::Render,
-    skybox::Skybox,
     sound::{Sound, SoundSettings},
     terrain::{Terrain, TerrainSettings, TerrainStats},
     time::Time,
@@ -495,27 +493,17 @@ impl OverlayFrame<'_> {
         });
     }
 
-    pub fn bar(
-        &mut self,
-        render: &Render,
-        state: &mut VolanikState,
-        skybox: &mut Skybox,
-        cloud: &mut Cloud,
-        terrain: &mut Terrain,
-    ) {
+    pub fn bar(&mut self, reset: impl FnOnce(), reload: impl FnOnce()) {
         self.ui.separator();
         self.ui.horizontal(|ui| {
             if ui.button("重置").clicked() {
-                *state = VolanikState::default();
+                reset();
             }
             if ui.button("隐藏 (F1)").clicked() {
                 ui.close_kind(UiKind::Window);
             }
             if ui.button("重载 (F5)").clicked() {
-                let kit = render.kit();
-                skybox.reload(kit);
-                cloud.reload(kit);
-                terrain.reload(kit);
+                reload();
             }
         });
     }

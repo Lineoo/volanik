@@ -8,7 +8,11 @@ use std::{
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use wgpu::*;
 
-use crate::{control::Camera, render::RenderKit, shaders::Shaders};
+use crate::{
+    control::{Camera, Cycle},
+    render::RenderKit,
+    shaders::Shaders,
+};
 
 const GRID: u32 = 16;
 const MAX_CHUNKS: usize = 1024;
@@ -106,8 +110,8 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    pub fn new(options: RenderKit) -> Self {
-        let device = options.device;
+    pub fn new(kit: RenderKit) -> Self {
+        let device = kit.device;
         let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("terrain"),
             entries: &[BindGroupLayoutEntry {
@@ -138,7 +142,7 @@ impl Terrain {
             }],
         });
 
-        let pipeline = pipeline(options, &layout, Shaders::Terrain.source());
+        let pipeline = pipeline(kit, &layout, Shaders::Terrain.source());
 
         Self {
             layout,
@@ -159,10 +163,10 @@ impl Terrain {
         }
     }
 
-    pub fn reload(&mut self, options: RenderKit) {
-        let device = options.device;
+    pub fn reload(&mut self, kit: RenderKit) {
+        let device = kit.device;
         let errors = device.push_error_scope(ErrorFilter::Validation);
-        let new = pipeline(options, &self.layout, Shaders::Terrain.source_fs());
+        let new = pipeline(kit, &self.layout, Shaders::Terrain.source_fs());
         if let Some(errors) = pollster::block_on(errors.pop()) {
             log::warn!("{errors}");
         } else {
@@ -177,12 +181,10 @@ impl Terrain {
 
     pub fn prepare(
         &mut self,
-        device: &Device,
-        queue: &Queue,
+        kit: RenderKit,
         camera: &Camera,
         settings: &TerrainSettings,
-        aspect: f32,
-        time: f32,
+        cycle: &Cycle,
     ) {
         if !settings.enabled {
             self.selected.clear();
@@ -190,7 +192,8 @@ impl Terrain {
             return;
         }
 
-        let view_projection = camera.view_projection(aspect);
+        let view_projection = camera.view_projection(kit.aspect_ratio());
+        let time = cycle.time.as_secs_f32();
         let uniform = Uniform {
             view_projection: view_projection.to_cols_array_2d(),
             camera_radius: [
@@ -207,7 +210,8 @@ impl Terrain {
                 settings.amplitude,
             ],
         };
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        kit.queue
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
 
         let changed = self.settings != Some(*settings);
         if changed {
@@ -222,7 +226,7 @@ impl Terrain {
             return;
         }
         self.selected = selected;
-        self.sync(device, queue, settings);
+        self.sync(kit.device, kit.queue, settings);
     }
 
     fn sync(&mut self, device: &Device, queue: &Queue, settings: &TerrainSettings) {

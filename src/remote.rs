@@ -484,10 +484,7 @@ async fn put_overlay(State(shared): State<Arc<Shared>>, body: Bytes) -> Response
 
 async fn reload(State(shared): State<Arc<Shared>>) -> Response {
     dispatch(shared, move |volanik| {
-        let kit = volanik.render.kit();
-        volanik.skybox.reload(kit);
-        volanik.cloud.reload(kit);
-        volanik.terrain.reload(kit);
+        volanik.reload();
         json_response(
             StatusCode::OK,
             json!({

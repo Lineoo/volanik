@@ -166,10 +166,7 @@ impl ApplicationHandler for MainEventLoop {
                         window.main.overlay.toggle_visible();
                     }
                     PhysicalKey::Code(KeyCode::F5) if pressed => {
-                        let kit = window.main.render.kit();
-                        window.main.skybox.reload(kit);
-                        window.main.cloud.reload(kit);
-                        window.main.terrain.reload(kit);
+                        window.main.reload();
                     }
                     PhysicalKey::Code(KeyCode::F7) if pressed => {
                         window.main.remote.deactivate();

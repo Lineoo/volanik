@@ -124,6 +124,7 @@ impl Volanik {
             dt,
         );
 
+        let mut reload_requested = false;
         self.overlay.frame(&self.render, |frame| {
             frame.header(&self.time, &self.remote, &self.render);
             frame.camera(&mut self.state.camera);
@@ -135,13 +136,14 @@ impl Volanik {
             frame.wind(&mut self.state.wind_settings);
             frame.sound(&mut self.state.sound_settings, &self.sound);
             frame.bar(
-                &self.render,
-                &mut self.state,
-                &mut self.skybox,
-                &mut self.cloud,
-                &mut self.terrain,
+                || self.state = VolanikState::default(),
+                || reload_requested = true,
             );
         });
+
+        if reload_requested {
+            self.reload();
+        }
 
         for msg in self.remote.take() {
             msg.consume(self);
@@ -161,13 +163,18 @@ impl Volanik {
             },
         );
         self.terrain.prepare(
-            kit.device,
-            kit.queue,
+            kit,
             &self.state.camera,
             &self.state.terrain_settings,
-            kit.aspect_ratio(),
-            self.state.cycle.time.as_secs_f32(),
+            &self.state.cycle,
         );
+    }
+
+    fn reload(&mut self) {
+        let kit = self.render.kit();
+        self.skybox.reload(kit);
+        self.terrain.reload(kit);
+        self.cloud.reload(kit);
     }
 
     fn play(&self) {
