@@ -436,6 +436,7 @@ impl OverlayFrame<'_> {
         });
     }
 
+    #[allow(unused)]
     pub fn sound(&mut self, settings: &mut SoundSettings, sound: &Sound) {
         self.ui.separator();
         CollapsingHeader::new("声音输出").show(self.ui, |ui| {
@@ -486,6 +487,7 @@ impl OverlayFrame<'_> {
         });
     }
 
+    #[allow(unused)]
     pub fn terrain(&mut self, terrain: &mut TerrainSettings, state: &mut Terrain) {
         self.ui.separator();
         CollapsingHeader::new("地形").show(self.ui, |ui| {
