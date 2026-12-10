@@ -42,6 +42,8 @@ pub struct Camera {
     pub translation: Vec3,
     pub rot: Quat,
     pub fov: f32,
+    pub near: f32,
+    pub far: f32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -73,6 +75,8 @@ impl Default for Camera {
             translation: Vec3::new(0.0, 0.0, 8_000.0),
             rot: Quat::from_euler(EulerRot::ZXZ, 0.0, 1.68, 0.0),
             fov: 1.8,
+            near: 1.0,
+            far: 150_000.0,
         }
     }
 }
@@ -103,7 +107,7 @@ impl Camera {
     }
 
     fn projection(&self, aspect: f32) -> Mat4 {
-        glam::camera::rh::proj::directx::perspective(self.fov, aspect, 10.0, 15_000_000.0)
+        glam::camera::rh::proj::directx::perspective(self.fov, aspect, self.near, self.far)
     }
 
     pub fn mouse_delta(&mut self, character: &Character, delta: DVec2) {

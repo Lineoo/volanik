@@ -405,7 +405,64 @@ impl OverlayFrame<'_> {
     pub fn camera(&mut self, camera: &mut Camera) {
         self.ui.separator();
         CollapsingHeader::new("相机").show(self.ui, |ui| {
-            camera_ui(ui, camera);
+            Grid::new("camera_position")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("位置");
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            DragValue::new(&mut camera.translation.x)
+                                .speed(1.0)
+                                .prefix("X ")
+                                .suffix(" m"),
+                        )
+                        .on_hover_text("世界 X 坐标");
+                        ui.add(
+                            DragValue::new(&mut camera.translation.y)
+                                .speed(1.0)
+                                .prefix("Y ")
+                                .suffix(" m"),
+                        )
+                        .on_hover_text("世界 Y 坐标");
+                        ui.add(
+                            DragValue::new(&mut camera.translation.z)
+                                .speed(1.0)
+                                .prefix("Z ")
+                                .suffix(" m"),
+                        )
+                        .on_hover_text("世界 Z 坐标");
+                    });
+                    ui.end_row();
+
+                    ui.label("朝向");
+                    ui.horizontal(|ui| {
+                        ui.add(DragValue::new(&mut camera.rot.x).prefix("X ").speed(0.02));
+                        ui.add(DragValue::new(&mut camera.rot.y).prefix("Y ").speed(0.02));
+                        ui.add(DragValue::new(&mut camera.rot.z).prefix("Z ").speed(0.02));
+                        ui.add(DragValue::new(&mut camera.rot.w).prefix("W ").speed(0.02));
+                    });
+                    ui.end_row();
+
+                    ui.label("透视");
+                    ui.horizontal(|ui| {
+                        ui.add(DragValue::new(&mut camera.near).speed(0.1));
+                        ui.add(DragValue::new(&mut camera.far).speed(0.1));
+                    });
+                    ui.end_row();
+                });
+
+            let mut fov = camera.fov.to_degrees();
+            ui.horizontal(|ui| {
+                ui.label("视野");
+                ui.spacing_mut().slider_width = 190.0;
+                if ui
+                    .add(Slider::new(&mut fov, 20.0..=140.0).suffix("°"))
+                    .changed()
+                {
+                    camera.fov = fov.to_radians();
+                }
+            });
         });
     }
 
@@ -517,60 +574,6 @@ impl OverlayFrame<'_> {
             }
         });
     }
-}
-
-fn camera_ui(ui: &mut Ui, camera: &mut Camera) {
-    Grid::new("camera_position")
-        .num_columns(2)
-        .spacing([8.0, 4.0])
-        .show(ui, |ui| {
-            ui.label("位置");
-            ui.horizontal(|ui| {
-                ui.add(
-                    DragValue::new(&mut camera.translation.x)
-                        .speed(1.0)
-                        .prefix("X ")
-                        .suffix(" m"),
-                )
-                .on_hover_text("世界 X 坐标");
-                ui.add(
-                    DragValue::new(&mut camera.translation.y)
-                        .speed(1.0)
-                        .prefix("Y ")
-                        .suffix(" m"),
-                )
-                .on_hover_text("世界 Y 坐标");
-                ui.add(
-                    DragValue::new(&mut camera.translation.z)
-                        .speed(1.0)
-                        .prefix("Z ")
-                        .suffix(" m"),
-                )
-                .on_hover_text("世界 Z 坐标");
-            });
-            ui.end_row();
-
-            ui.label("朝向");
-            ui.horizontal(|ui| {
-                ui.add(DragValue::new(&mut camera.rot.x).prefix("X ").speed(0.02));
-                ui.add(DragValue::new(&mut camera.rot.y).prefix("Y ").speed(0.02));
-                ui.add(DragValue::new(&mut camera.rot.z).prefix("Z ").speed(0.02));
-                ui.add(DragValue::new(&mut camera.rot.w).prefix("W ").speed(0.02));
-            });
-            ui.end_row();
-        });
-
-    let mut fov = camera.fov.to_degrees();
-    ui.horizontal(|ui| {
-        ui.label("视野");
-        ui.spacing_mut().slider_width = 190.0;
-        if ui
-            .add(Slider::new(&mut fov, 20.0..=140.0).suffix("°"))
-            .changed()
-        {
-            camera.fov = fov.to_radians();
-        }
-    });
 }
 
 fn character_ui(ui: &mut Ui, character: &mut Character) {
