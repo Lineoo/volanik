@@ -18,6 +18,7 @@ use winit::{
 
 use crate::{
     atmos::AtmosUniform,
+    building::BuildingSettings,
     cloud::CloudsUniform,
     control::{Camera, Character, ControlMode, Cycle},
     remote::Remote,
@@ -433,6 +434,13 @@ impl OverlayFrame<'_> {
         self.ui.separator();
         CollapsingHeader::new("体积云").show(self.ui, |ui| {
             clouds_ui(ui, clouds);
+        });
+    }
+
+    pub fn building(&mut self, settings: &mut BuildingSettings) {
+        self.ui.separator();
+        CollapsingHeader::new("建筑").show(self.ui, |ui| {
+            building_ui(ui, settings);
         });
     }
 
@@ -861,6 +869,92 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
                         .prefix("Z "),
                 );
             });
+            ui.end_row();
+        });
+}
+
+fn building_ui(ui: &mut Ui, settings: &mut BuildingSettings) {
+    ui.checkbox(&mut settings.enabled, "启用");
+    Grid::new("building_settings")
+        .num_columns(2)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
+            ui.label("数量");
+            ui.add(
+                DragValue::new(&mut settings.count)
+                    .speed(0.2)
+                    .range(0..=2048),
+            );
+            ui.end_row();
+
+            ui.label("方位");
+            let mut azimuth = settings.azimuth.to_degrees();
+            if ui
+                .add(
+                    DragValue::new(&mut azimuth)
+                        .speed(1.0)
+                        .range(-180.0..=180.0)
+                        .suffix("°"),
+                )
+                .changed()
+            {
+                settings.azimuth = azimuth.to_radians();
+            }
+            ui.end_row();
+
+            ui.label("跨度");
+            let mut spread = settings.spread.to_degrees();
+            if ui
+                .add(
+                    DragValue::new(&mut spread)
+                        .speed(1.0)
+                        .range(0.0..=360.0)
+                        .suffix("°"),
+                )
+                .changed()
+            {
+                settings.spread = spread.to_radians();
+            }
+            ui.end_row();
+
+            ui.label("内半径");
+            ui.add(
+                DragValue::new(&mut settings.inner)
+                    .speed(10.0)
+                    .range(0.0..=1e5),
+            );
+            ui.end_row();
+
+            ui.label("外半径");
+            ui.add(
+                DragValue::new(&mut settings.outer)
+                    .speed(10.0)
+                    .range(0.0..=1e5),
+            );
+            ui.end_row();
+
+            ui.label("柱宽");
+            ui.add(
+                DragValue::new(&mut settings.width)
+                    .speed(1.0)
+                    .range(1.0..=1e4),
+            );
+            ui.end_row();
+
+            ui.label("柱高");
+            ui.add(
+                DragValue::new(&mut settings.height)
+                    .speed(10.0)
+                    .range(1.0..=1e5),
+            );
+            ui.end_row();
+
+            ui.label("随机性");
+            ui.add(Slider::new(&mut settings.randomness, 0.0..=1.0));
+            ui.end_row();
+
+            ui.label("种子");
+            ui.add(DragValue::new(&mut settings.seed).speed(0.1));
             ui.end_row();
         });
 }

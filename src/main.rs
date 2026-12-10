@@ -2,6 +2,7 @@
 
 use crate::{
     atmos::AtmosUniform,
+    building::{Building, BuildingSettings},
     cloud::{Cloud, CloudsUniform},
     control::{Camera, Character, Cycle},
     overlay::Overlay,
@@ -17,9 +18,11 @@ use crate::{
 };
 
 mod atmos;
+mod building;
 mod cloud;
 mod control;
 mod math;
+mod mesh;
 mod overlay;
 mod remote;
 mod render;
@@ -31,6 +34,7 @@ mod sound;
 mod synth;
 #[allow(unused)]
 mod terrain;
+mod texture;
 mod time;
 #[allow(unused)]
 mod wind;
@@ -55,6 +59,7 @@ struct Volanik {
     world: World,
     skybox: Skybox,
     cloud: Cloud,
+    building: Building,
     state: VolanikState,
 }
 
@@ -68,6 +73,7 @@ struct VolanikState {
     sound_settings: SoundSettings,
     wind_settings: WindSettings,
     atmos_uniform: AtmosUniform,
+    building_settings: BuildingSettings,
 }
 
 impl Volanik {
@@ -78,6 +84,7 @@ impl Volanik {
         let world_layout = World::layout(render_kit.device);
         let skybox = Skybox::new(render_kit, &world_layout);
         let cloud = Cloud::new(render_kit, &world_layout);
+        let building = Building::new(render_kit, &world_layout);
         let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
         let kit = render.kit();
@@ -92,6 +99,7 @@ impl Volanik {
             world,
             skybox,
             cloud,
+            building,
             state,
         }
     }
@@ -124,6 +132,7 @@ impl Volanik {
             frame.atmos(&mut self.state.atmos_uniform);
             frame.clouds(&mut self.state.clouds_uniform);
             frame.wind(&mut self.state.wind_settings);
+            frame.building(&mut self.state.building_settings);
             frame.bar(
                 || self.state = VolanikState::default(),
                 || reload_requested = true,
@@ -139,6 +148,7 @@ impl Volanik {
         }
 
         let kit = self.render.kit();
+        self.building.prepare(kit, &self.state.building_settings);
         self.world.write(
             kit.device,
             kit.queue,
@@ -154,15 +164,16 @@ impl Volanik {
         let kit = self.render.kit();
         self.skybox.reload(kit);
         self.cloud.reload(kit);
+        self.building.reload(kit);
     }
 
-    fn play(&self) {
-    }
+    fn play(&self) {}
 
     fn draw(&mut self) {
         self.render
             .render(&self.remote, &mut self.overlay, |rpass| {
                 self.skybox.draw(rpass, &self.world);
+                self.building.draw(rpass, &self.world);
                 self.cloud.draw(rpass, &self.world);
             });
     }

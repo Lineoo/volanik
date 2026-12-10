@@ -5,11 +5,17 @@
 - `shaders/` WGSL 着色器，以及其拼接与热重载
     - `common.wgsl` 噪声，哈希和常量
     - `atmos.wgsl` 行星与大气
+    - `building.wgsl` 混凝土建筑
 - `main` - 程序入口
 - `window` - winit 窗口管理和输入管理
 - `render` - GPU 资源管理
 - `skybox` - 天空盒与大气渲染
 - `cloud` - 体积云渲染
+- `building` - 随机散布的柱子与程序化混凝土纹理
+- `mesh` - 网格缓冲、顶点布局与渲染管线
+- `texture` - 程序纹理、mipmap 与采样绑定
+- `math` - 数学工具
+    - `noise` - 值噪声、Worley 噪声与 fbm
 - `atmos` - 大气参数
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
 - `world` - 世界 uniform

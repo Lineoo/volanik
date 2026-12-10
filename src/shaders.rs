@@ -4,6 +4,7 @@ pub enum Shaders {
     Skybox,
     Cloud,
     Terrain,
+    Building,
     Fallback,
 }
 
@@ -28,6 +29,12 @@ impl Shaders {
                 "{}\n{}",
                 include_str!("shaders/common.wgsl"),
                 include_str!("shaders/terrain.wgsl")
+            )
+            .into(),
+            Shaders::Building => format!(
+                "{}\n{}",
+                include_str!("shaders/common.wgsl"),
+                include_str!("shaders/building.wgsl")
             )
             .into(),
             Self::Fallback => include_str!("shaders/fallback.wgsl").into(),
@@ -55,6 +62,12 @@ impl Shaders {
                 "{}\n{}",
                 read("src/shaders/common.wgsl"),
                 read("src/shaders/terrain.wgsl")
+            )
+            .into(),
+            Shaders::Building => format!(
+                "{}\n{}",
+                read("src/shaders/common.wgsl"),
+                read("src/shaders/building.wgsl")
             )
             .into(),
             Self::Fallback => include_str!("shaders/fallback.wgsl").into(),
