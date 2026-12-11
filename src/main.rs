@@ -9,10 +9,11 @@ use crate::{
     remote::Remote,
     render::Render,
     skybox::Skybox,
-    sound::SoundSettings,
-    terrain::TerrainSettings,
+    sound::{Sound, SoundSettings},
+    synth::Synth,
+    terrain::{Terrain, TerrainSettings},
     time::Time,
-    wind::WindSettings,
+    wind::{Wind, WindSettings},
     window::Input,
     world::{World, WorldGroup, WorldUniform},
 };
@@ -29,14 +30,10 @@ mod remote;
 mod render;
 mod shaders;
 mod skybox;
-#[allow(unused)]
 mod sound;
-#[allow(unused)]
 mod synth;
-#[allow(unused)]
 mod terrain;
 mod time;
-#[allow(unused)]
 mod wind;
 mod window;
 mod world;
@@ -60,6 +57,10 @@ struct Volanik {
     skybox: Skybox,
     cloud: Cloud,
     building: Building,
+    terrain: Terrain,
+    sound: Sound,
+    wind: Wind,
+    synth: Synth,
     state: VolanikState,
 }
 
@@ -85,8 +86,13 @@ impl Volanik {
         let skybox = Skybox::new(render_kit, &world_layout);
         let cloud = Cloud::new(render_kit, &world_layout);
         let building = Building::new(render_kit, &world_layout);
+        let terrain = Terrain::new(render_kit);
         let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
+        let sound = Sound::new();
+        let sound_kit = sound.kit();
+        let wind = Wind::new(sound_kit, 0x1c93_1ed5);
+        let synth = Synth::new(sound_kit);
         let kit = render.kit();
         let overlay = Overlay::new(kit.device, kit.format, kit.scale as f32);
 
@@ -100,6 +106,10 @@ impl Volanik {
             skybox,
             cloud,
             building,
+            terrain,
+            sound,
+            wind,
+            synth,
             state,
         }
     }
@@ -131,8 +141,10 @@ impl Volanik {
             frame.cycle(&mut self.state.cycle);
             frame.atmos(&mut self.state.atmos_uniform);
             frame.clouds(&mut self.state.clouds_uniform);
+            frame.terrain(&mut self.state.terrain_settings, &mut self.terrain);
             frame.wind(&mut self.state.wind_settings);
             frame.building(&mut self.state.building_settings);
+            frame.sound(&mut self.state.sound_settings, &self.sound);
             frame.bar(
                 || self.state = VolanikState::default(),
                 || reload_requested = true,
@@ -147,6 +159,9 @@ impl Volanik {
             msg.consume(self);
         }
 
+        self.wind.write(&self.state.wind_settings, dt);
+        self.synth.write(&self.state.sound_settings);
+
         let kit = self.render.kit();
         self.building.prepare(kit, &self.state.building_settings);
         self.world.write(
@@ -158,22 +173,35 @@ impl Volanik {
                 atmos: self.state.atmos_uniform,
             },
         );
+        self.terrain.prepare(
+            kit,
+            &self.state.camera,
+            &self.state.terrain_settings,
+            &self.state.cycle,
+        );
     }
 
     fn reload(&mut self) {
         let kit = self.render.kit();
         self.skybox.reload(kit);
+        self.terrain.reload(kit);
         self.cloud.reload(kit);
         self.building.reload(kit);
     }
 
-    fn play(&self) {}
+    fn play(&self) {
+        self.sound.play(move |spass| {
+            self.wind.emit(spass);
+            self.synth.apply(spass);
+        });
+    }
 
     fn draw(&mut self) {
         self.render
             .render(&self.remote, &mut self.overlay, |rpass| {
                 self.skybox.draw(rpass, &self.world);
                 self.building.draw(rpass, &self.world);
+                self.terrain.draw(rpass);
                 self.cloud.draw(rpass, &self.world);
             });
     }
