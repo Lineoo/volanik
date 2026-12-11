@@ -1,11 +1,11 @@
 use wgpu::*;
 
-pub struct Texture {
+pub struct Material {
     layout: BindGroupLayout,
     group: BindGroup,
 }
 
-impl Texture {
+impl Material {
     pub fn new(
         device: &Device,
         queue: &Queue,

@@ -13,7 +13,7 @@
 - `cloud` - 体积云渲染
 - `building` - 随机散布的柱子与程序化混凝土纹理
 - `mesh` - 网格缓冲、顶点布局与渲染管线
-- `texture` - 程序纹理、mipmap 与采样绑定
+- `material` - 程序纹理、mipmap 与采样绑定
 - `math` - 数学工具
     - `noise` - 值噪声、Worley 噪声与 fbm
 - `atmos` - 大气参数

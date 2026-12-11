@@ -21,6 +21,7 @@ mod atmos;
 mod building;
 mod cloud;
 mod control;
+mod material;
 mod math;
 mod mesh;
 mod overlay;
@@ -34,7 +35,6 @@ mod sound;
 mod synth;
 #[allow(unused)]
 mod terrain;
-mod texture;
 mod time;
 #[allow(unused)]
 mod wind;

@@ -8,7 +8,7 @@ use crate::{
     mesh::{self, Geometry, Mesh},
     render::RenderKit,
     shaders::Shaders,
-    texture::Texture,
+    material::Material,
     world::World,
 };
 
@@ -50,7 +50,7 @@ impl Default for BuildingSettings {
 pub struct Building {
     layout: PipelineLayout,
     pipeline: RenderPipeline,
-    material: Texture,
+    material: Material,
     mesh: Option<Mesh>,
     built: Option<BuildingSettings>,
 }
@@ -58,7 +58,7 @@ pub struct Building {
 impl Building {
     pub fn new(kit: RenderKit, world: &BindGroupLayout) -> Self {
         let device = kit.device;
-        let material = Texture::new(
+        let material = Material::new(
             device,
             kit.queue,
             "concrete",
