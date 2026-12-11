@@ -4,6 +4,7 @@ const RECORDS_NUM: usize = 128;
 
 pub struct Time {
     delta: Duration,
+    elapsed: Duration,
     last: Instant,
     records: Vec<Duration>,
     cap: usize,
@@ -16,6 +17,7 @@ impl Time {
     pub fn now() -> Time {
         Time {
             delta: Duration::ZERO,
+            elapsed: Duration::ZERO,
             last: Instant::now(),
             records: Vec::new(),
             cap: RECORDS_NUM,
@@ -37,11 +39,16 @@ impl Time {
         self.sum / self.num
     }
 
+    pub fn elapsed(&self) -> Duration {
+        self.elapsed
+    }
+
     pub fn tick(&mut self) -> Duration {
         let now = Instant::now();
 
         let dt = now.duration_since(self.last);
         self.delta = dt;
+        self.elapsed += dt;
         self.last = now;
 
         self.records.resize(self.cap, Duration::ZERO);

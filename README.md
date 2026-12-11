@@ -23,7 +23,8 @@
     - `pool` - GPU 顶点槽位、索引缓冲与分块缓存
 - `world` - 世界 uniform
 - `control` - 场景参数控制，相机变换
-- `time` - 实际时间控制，FPS 和 dt
+- `cycle` - 昼夜循环，周期、相位与太阳方向
+- `time` - 引擎时间，FPS 和 dt
 - `overlay` - egui 调试面板
 - `sound` - 声音系统
     - `dsp` - 声音处理
@@ -34,7 +35,7 @@
 # 操作 #
 
 - WASD 前后左右 RF 升降 QE 滚转 Space 跳跃
-- ZX 时间 G 控制模式 M 静音
+- ZX 昼夜 G 控制模式 M 静音
 - F1 面板 F2 鼠标锁 F4 重置 F5 重载 F7 退出远程
 
 # 坐标系 & 常量 #

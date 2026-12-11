@@ -1,5 +1,4 @@
 use std::{
-    f32::consts::TAU,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -9,14 +8,13 @@ use glam::{Quat, Vec3};
 use crate::{
     camera::Camera,
     cloud::CloudsUniform,
-    control::Cycle,
+    cycle::Cycle,
     sound::{
         Frame, FrameInfo, SoundKit, SoundPass,
         dsp::{Noise, PinkNoise, Svf, block_coeff, sample_coeff, smoothstep},
     },
 };
 
-const DAY_SECONDS: f32 = 86_400.0;
 const MAX_SPEED: f32 = 1.0e5;
 const MIN_DT: f32 = 1.0e-3;
 const SPEED_SMOOTHING: f32 = 0.25;
@@ -60,7 +58,7 @@ impl WindSettings {
         dt: Duration,
     ) {
         let dt = dt.as_secs_f32().max(MIN_DT);
-        let daylight = (cycle.time.as_secs_f32() / DAY_SECONDS * TAU).sin();
+        let daylight = cycle.daylight();
 
         self.listener = camera.translation;
         self.speed +=

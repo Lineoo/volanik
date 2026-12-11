@@ -37,13 +37,6 @@ pub enum ControlMode {
     },
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct Cycle {
-    pub time: Duration,
-    pub time_paused: bool,
-    pub time_scale: f32,
-}
-
 impl Default for Control {
     fn default() -> Self {
         Self {
@@ -56,16 +49,6 @@ impl Default for Control {
             focus_tau: 0.1,
             base_fov: 1.8,
             focus_fov: 0.4,
-        }
-    }
-}
-
-impl Default for Cycle {
-    fn default() -> Self {
-        Self {
-            time: Duration::ZERO,
-            time_paused: false,
-            time_scale: 1.0,
         }
     }
 }
@@ -169,21 +152,6 @@ impl Control {
                 }
                 *momentum
             }
-        }
-    }
-}
-
-impl Cycle {
-    pub fn update(&mut self, input: &Input, dt: Duration) {
-        if input.x {
-            self.time = self.time.saturating_add(dt * 100);
-        }
-        if input.z {
-            self.time = self.time.saturating_sub(dt * 100);
-        }
-        if !self.time_paused {
-            let scaled = dt.mul_f32(self.time_scale);
-            self.time = self.time.saturating_add(scaled);
         }
     }
 }

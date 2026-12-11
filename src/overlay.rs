@@ -1,11 +1,6 @@
 //! egui debug overlay: input bridge and GPU pass for the winit 0.31 app.
 
-use std::{
-    collections::HashSet,
-    path::Path,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::HashSet, path::Path, sync::Arc, time::Instant};
 
 use egui::*;
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
@@ -21,7 +16,8 @@ use crate::{
     building::BuildingSettings,
     camera::Camera,
     cloud::CloudsUniform,
-    control::{Control, ControlMode, Cycle},
+    control::{Control, ControlMode},
+    cycle::Cycle,
     remote::Remote,
     render::{Render, RenderKit},
     sound::{Sound, SoundSettings},
@@ -30,7 +26,6 @@ use crate::{
     wind::WindSettings,
 };
 
-const DAY_SECONDS: f64 = 24.0 * 60.0 * 60.0;
 const TARGET_FRAME_SECONDS: f32 = 1.0 / 60.0;
 
 const CJK_FONT_CANDIDATES: &[&str] = &[
@@ -636,29 +631,37 @@ impl OverlayFrame<'_> {
 }
 
 fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {
-    let mut seconds = cycle.time.as_secs_f64() % DAY_SECONDS;
     ui.horizontal(|ui| {
         ui.label("时刻");
-        ui.monospace(format_time(seconds));
+        ui.monospace(format_time(cycle.clock()));
     });
     ui.spacing_mut().slider_width = 280.0;
-    if ui
-        .add(Slider::new(&mut seconds, 0.0..=DAY_SECONDS).show_value(false))
-        .changed()
-    {
-        cycle.time = Duration::from_secs_f64(seconds);
-    }
+    ui.add(Slider::new(&mut cycle.phase, 0.0..=1.0).show_value(false));
 
     ui.horizontal(|ui| {
-        ui.checkbox(&mut cycle.time_paused, "冻结时间");
+        ui.checkbox(&mut cycle.paused, "冻结时间");
         ui.separator();
         ui.label("倍率");
         ui.add(
-            DragValue::new(&mut cycle.time_scale)
+            DragValue::new(&mut cycle.speed)
                 .speed(0.1)
                 .range(0.1..=10.0)
                 .suffix("×"),
         );
+        ui.separator();
+        ui.label("周期");
+        let mut hours = cycle.period / 3600.0;
+        if ui
+            .add(
+                DragValue::new(&mut hours)
+                    .speed(0.5)
+                    .range(0.1..=1_000.0)
+                    .suffix(" h"),
+            )
+            .changed()
+        {
+            cycle.period = hours * 3600.0;
+        }
     });
     ui.small("Z / X 手动拨动时间");
 }
@@ -1013,7 +1016,7 @@ fn terrain_ui(ui: &mut Ui, terrain: &mut TerrainSettings, stats: TerrainStats) {
 }
 
 fn format_time(seconds: f64) -> String {
-    let total = (seconds + 6. * 60. * 60.).max(0.0) as u64;
+    let total = seconds.max(0.0) as u64;
     format!(
         "{:02}:{:02}:{:02}",
         (total / 3600) % 24,

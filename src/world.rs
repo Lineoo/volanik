@@ -1,7 +1,9 @@
-use glam::Mat4;
+use std::time::Duration;
+
+use glam::{Mat4, Vec3};
 use wgpu::*;
 
-use crate::{atmos::AtmosUniform, camera::Camera, cloud::CloudsUniform, control::Cycle};
+use crate::{atmos::AtmosUniform, camera::Camera, cloud::CloudsUniform, cycle::Cycle};
 
 pub struct World {
     pub buffer: Buffer,
@@ -21,8 +23,8 @@ pub struct WorldUniform {
     pub local_to_ndc: Mat4,
     pub local_to_world: Mat4,
     pub world_to_local: Mat4,
+    pub sun_dir: Vec3,
     pub time: f32,
-    pub _pad: [u32; 3],
 }
 
 impl World {
@@ -133,14 +135,14 @@ impl World {
 }
 
 impl WorldUniform {
-    pub fn new(camera: &Camera, cycle: &Cycle, aspect: f32) -> Self {
+    pub fn new(camera: &Camera, cycle: &Cycle, time: Duration, aspect: f32) -> Self {
         WorldUniform {
             ndc_to_local: camera.ndc_to_local(aspect),
             local_to_ndc: camera.local_to_ndc(aspect),
             local_to_world: camera.local_to_world(),
             world_to_local: camera.world_to_local(),
-            time: cycle.time.as_secs_f32(),
-            _pad: [0; 3],
+            sun_dir: cycle.sun_dir(),
+            time: time.as_secs_f32(),
         }
     }
 }

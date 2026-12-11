@@ -1,7 +1,7 @@
 struct Terrain {
     view_projection: mat4x4f,
     camera_radius: vec4f,
-    center_time: vec4f,
+    center: vec4f,
     sun_amplitude: vec4f,
 }
 
@@ -29,7 +29,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4f {
-    let center = terrain.center_time.xyz;
+    let center = terrain.center.xyz;
     let radius = terrain.camera_radius.w;
     let amplitude = max(terrain.sun_amplitude.w, 1.0);
 

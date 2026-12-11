@@ -17,8 +17,6 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4f {
-    const DAY_CYCLE = 24 * 60 * 60;
-
     let rot_world = mat3x3f(
         world.local_to_world[0].xyz,
         world.local_to_world[1].xyz,
@@ -32,10 +30,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     let p_near = (world.local_to_world * pw_near).xyz;
     let dir = normalize((rot_world * (pw_far - pw_near).xyz));
 
-    let rad_sun = world.time / DAY_CYCLE * TAU;
-    let dir_sun = vec3f(cos(rad_sun), 0, sin(rad_sun));
-
-    return fs_sky(p_near, dir, dir_sun);
+    return fs_sky(p_near, dir, world.sun_dir);
 }
 
 // Rayleigh scatter

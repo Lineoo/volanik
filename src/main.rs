@@ -5,7 +5,8 @@ use crate::{
     building::{Building, BuildingSettings},
     camera::Camera,
     cloud::{Cloud, CloudsUniform},
-    control::{Control, Cycle},
+    control::Control,
+    cycle::Cycle,
     overlay::Overlay,
     remote::Remote,
     render::Render,
@@ -24,6 +25,7 @@ mod building;
 mod camera;
 mod cloud;
 mod control;
+mod cycle;
 mod material;
 mod math;
 mod mesh;
@@ -172,7 +174,12 @@ impl Volanik {
             kit.device,
             kit.queue,
             &WorldGroup {
-                world: WorldUniform::new(&self.state.camera, &self.state.cycle, kit.aspect_ratio()),
+                world: WorldUniform::new(
+                    &self.state.camera,
+                    &self.state.cycle,
+                    self.time.elapsed(),
+                    kit.aspect_ratio(),
+                ),
                 clouds: self.state.clouds_uniform,
                 atmos: self.state.atmos_uniform,
             },

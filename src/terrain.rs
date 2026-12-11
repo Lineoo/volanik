@@ -5,12 +5,12 @@ mod chunk;
 mod lod;
 mod pool;
 
-use std::{borrow::Cow, f32::consts::TAU, mem::size_of};
+use std::{borrow::Cow, mem::size_of};
 
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::*;
 
-use crate::{camera::Camera, control::Cycle, render::RenderKit, shaders::Shaders};
+use crate::{camera::Camera, cycle::Cycle, render::RenderKit, shaders::Shaders};
 
 use lod::{Change, Selection};
 use pool::ChunkPool;
@@ -53,19 +53,17 @@ pub struct TerrainStats {
 struct Uniform {
     world_to_ndc: Mat4,
     camera_radius: Vec4,
-    center_time: Vec4,
+    center: Vec4,
     sun_amplitude: Vec4,
 }
 
 impl Uniform {
     fn new(camera: &Camera, settings: &TerrainSettings, cycle: &Cycle, aspect: f32) -> Self {
-        let time = cycle.time.as_secs_f32();
-        let sun = time / 86_400.0 * TAU;
         Self {
             world_to_ndc: camera.world_to_ndc(aspect),
             camera_radius: camera.translation.extend(settings.radius),
-            center_time: Vec3::new(0.0, 0.0, -settings.radius).extend(time),
-            sun_amplitude: Vec4::new(sun.cos(), 0.0, sun.sin(), settings.amplitude),
+            center: Vec3::new(0.0, 0.0, -settings.radius).extend(0.0),
+            sun_amplitude: cycle.sun_dir().extend(settings.amplitude),
         }
     }
 }

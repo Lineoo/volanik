@@ -25,13 +25,10 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4f {
-    const DAY_CYCLE = 24 * 60 * 60;
-
     let normal = normalize(in.normal);
     let albedo = textureSample(concrete, concrete_sampler, in.uv).rgb;
 
-    let rad_sun = world.time / DAY_CYCLE * TAU;
-    let sun = vec3f(cos(rad_sun), 0, sin(rad_sun));
+    let sun = world.sun_dir;
     let sun_color = mix(
         vec3f(1.0, 0.55, 0.30),
         vec3f(1.0, 0.95, 0.85),

@@ -3,6 +3,7 @@ struct World {
     local_to_ndc: mat4x4f,
     local_to_world: mat4x4f,
     world_to_local: mat4x4f,
+    sun_dir: vec3f,
     time: f32,
 }
 
