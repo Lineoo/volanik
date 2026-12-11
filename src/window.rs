@@ -13,7 +13,7 @@ use winit::{
     window::{CursorGrabMode, Window, WindowAttributes, WindowId},
 };
 
-use crate::{Volanik, VolanikState, remote::Remote, render::Render};
+use crate::{Volanik, VolanikState, overlay::Overlay, remote::Remote, render::Render};
 
 #[derive(Default)]
 pub struct MainEventLoop {
@@ -71,11 +71,13 @@ impl ApplicationHandler for MainEventLoop {
             log::error!("remote control is unavailable: {error}");
             Remote::disabled()
         });
+        let overlay = Overlay::new(render.kit());
         let state = VolanikState::default();
+        let input = Input::default();
         self.window = Some(MainWindow {
             inner: window,
             mouse: Mouse::default(),
-            main: Volanik::create(render, remote, state),
+            main: Volanik::create(render, overlay, remote, input, state),
         });
     }
 

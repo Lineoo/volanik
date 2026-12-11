@@ -9,7 +9,7 @@ use std::{
 
 use egui::*;
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
-use wgpu::{CommandEncoder, Device, Queue, RenderPass, TextureFormat};
+use wgpu::{CommandEncoder, Device, Queue, RenderPass};
 use winit::{
     dpi::PhysicalPosition,
     event::{ElementState, KeyEvent, MouseScrollDelta, ScrollSource, WindowEvent},
@@ -22,7 +22,7 @@ use crate::{
     cloud::CloudsUniform,
     control::{Camera, Character, ControlMode, Cycle},
     remote::Remote,
-    render::Render,
+    render::{Render, RenderKit},
     sound::{Sound, SoundSettings},
     terrain::{Terrain, TerrainSettings, TerrainStats},
     time::Time,
@@ -61,20 +61,20 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    pub fn new(device: &Device, format: TextureFormat, pixels_per_point: f32) -> Self {
+    pub fn new(kit: RenderKit) -> Self {
         let context = Context::default();
         install_fonts(&context);
         context.set_visuals(Visuals::dark());
 
         let renderer = Renderer::new(
-            device,
-            format,
+            kit.device,
+            kit.format,
             RendererOptions {
                 depth_stencil_format: Some(wgpu::TextureFormat::Depth32Float),
                 ..Default::default()
             },
         );
-        let raw_input = fresh_raw_input(pixels_per_point);
+        let raw_input = fresh_raw_input(kit.scale as f32);
 
         Self {
             context,
@@ -85,10 +85,10 @@ impl Overlay {
             free_textures: Vec::new(),
             screen: ScreenDescriptor {
                 size_in_pixels: [1, 1],
-                pixels_per_point,
+                pixels_per_point: kit.scale as f32,
             },
-            native_pixels_per_point: pixels_per_point,
-            pixels_per_point,
+            native_pixels_per_point: kit.scale as f32,
+            pixels_per_point: kit.scale as f32,
             focused: true,
             modifiers: Modifiers::NONE,
             pressed_keys: HashSet::new(),

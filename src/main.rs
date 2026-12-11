@@ -52,6 +52,7 @@ struct Volanik {
     overlay: Overlay,
     remote: Remote,
     input: Input,
+    state: VolanikState,
     time: Time,
     world: World,
     skybox: Skybox,
@@ -61,7 +62,6 @@ struct Volanik {
     sound: Sound,
     wind: Wind,
     synth: Synth,
-    state: VolanikState,
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -78,9 +78,13 @@ struct VolanikState {
 }
 
 impl Volanik {
-    fn create(render: Render, remote: Remote, state: VolanikState) -> Self {
-        let input = Input::default();
-
+    fn create(
+        render: Render,
+        overlay: Overlay,
+        remote: Remote,
+        input: Input,
+        state: VolanikState,
+    ) -> Self {
         let render_kit = render.kit();
         let world_layout = World::layout(render_kit.device);
         let skybox = Skybox::new(render_kit, &world_layout);
@@ -93,8 +97,6 @@ impl Volanik {
         let sound_kit = sound.kit();
         let wind = Wind::new(sound_kit, 0x1c93_1ed5);
         let synth = Synth::new(sound_kit);
-        let kit = render.kit();
-        let overlay = Overlay::new(kit.device, kit.format, kit.scale as f32);
 
         Volanik {
             render,
