@@ -47,16 +47,16 @@ fn fs_main(in: VertexOutput) -> Fragment {
     const DAY_CYCLE = 24 * 60 * 60;
 
     let rot_world = mat3x3f(
-        world.world[0].xyz,
-        world.world[1].xyz,
-        world.world[2].xyz
+        world.local_to_world[0].xyz,
+        world.local_to_world[1].xyz,
+        world.local_to_world[2].xyz
     );
 
-    let pv_far = world.view * vec4f(in.ndc, 1.0, 1.0);
-    let pv_near = world.view * vec4f(in.ndc, 0.0, 1.0);
+    let pv_far = world.ndc_to_local * vec4f(in.ndc, 1.0, 1.0);
+    let pv_near = world.ndc_to_local * vec4f(in.ndc, 0.0, 1.0);
     let pw_far = pv_far / pv_far.w;
     let pw_near = pv_near / pv_near.w;
-    let p_near = (world.world * pw_near).xyz;
+    let p_near = (world.local_to_world * pw_near).xyz;
     let dir = normalize((rot_world * (pw_far - pw_near).xyz));
 
     let rad_sun = world.time / DAY_CYCLE * TAU;
@@ -123,7 +123,7 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
 }
 
 fn clip_depth(p: vec3f) -> f32 {
-    let clip = world.view_projection * vec4f(p, 1.0);
+    let clip = world.local_to_ndc * world.world_to_local * vec4f(p, 1.0);
     return clamp(clip.z / clip.w, 0.0, 1.0);
 }
 

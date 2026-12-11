@@ -1,7 +1,8 @@
 struct World {
-    view: mat4x4f,
-    world: mat4x4f,
-    view_projection: mat4x4f,
+    ndc_to_local: mat4x4f,
+    local_to_ndc: mat4x4f,
+    local_to_world: mat4x4f,
+    world_to_local: mat4x4f,
     time: f32,
 }
 

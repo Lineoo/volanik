@@ -100,8 +100,8 @@ impl ApplicationHandler for MainEventLoop {
         match event {
             DeviceEvent::PointerMotion { delta } => {
                 if window.mouse.lock {
-                    (window.main.state.camera)
-                        .mouse_delta(&window.main.state.character, -DVec2::from(delta));
+                    (window.main.state.control)
+                        .mouse_delta(&mut window.main.state.camera, -DVec2::from(delta));
                 }
             }
             _ => {}
@@ -154,10 +154,10 @@ impl ApplicationHandler for MainEventLoop {
                 } else if button == MouseButton::Right {
                     if state == ElementState::Pressed {
                         if !window.main.overlay.wants_pointer() {
-                            window.main.state.character.focus = true;
+                            window.main.state.control.focus = true;
                         }
                     } else if state == ElementState::Released {
-                        window.main.state.character.focus = false;
+                        window.main.state.control.focus = false;
                     }
                 }
             }
@@ -168,7 +168,7 @@ impl ApplicationHandler for MainEventLoop {
             } => {
                 if let Some(start) = &mut window.mouse.drag {
                     let delta = DVec2::new(position.x - start.x, position.y - start.y);
-                    (window.main.state.camera).mouse_delta(&window.main.state.character, delta);
+                    (window.main.state.control).mouse_delta(&mut window.main.state.camera, delta);
                     *start = position;
                 }
             }
@@ -177,10 +177,10 @@ impl ApplicationHandler for MainEventLoop {
             }
             WindowEvent::MouseWheel { delta, .. } => match delta {
                 MouseScrollDelta::LineDelta(_, v) => {
-                    window.main.state.character.mouse_scroll(v * 20.0);
+                    window.main.state.control.mouse_scroll(v * 20.0);
                 }
                 MouseScrollDelta::PixelDelta(p) => {
-                    window.main.state.character.mouse_scroll(p.y as f32);
+                    window.main.state.control.mouse_scroll(p.y as f32);
                 }
                 _ => {}
             },
@@ -205,7 +205,7 @@ impl ApplicationHandler for MainEventLoop {
                         window.main.state.sound_settings.muted.toggle();
                     }
                     PhysicalKey::Code(KeyCode::KeyG) if pressed => {
-                        window.main.state.character.switch_control();
+                        window.main.state.control.switch_control();
                     }
                     PhysicalKey::Code(KeyCode::F1) if pressed => {
                         window.main.overlay.toggle_visible();

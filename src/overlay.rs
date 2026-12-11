@@ -19,8 +19,9 @@ use winit::{
 use crate::{
     atmos::AtmosUniform,
     building::BuildingSettings,
+    camera::Camera,
     cloud::CloudsUniform,
-    control::{Camera, Character, ControlMode, Cycle},
+    control::{Control, ControlMode, Cycle},
     remote::Remote,
     render::{Render, RenderKit},
     sound::{Sound, SoundSettings},
@@ -466,10 +467,70 @@ impl OverlayFrame<'_> {
         });
     }
 
-    pub fn character(&mut self, character: &mut Character) {
+    pub fn control(&mut self, control: &mut Control) {
         self.ui.separator();
         CollapsingHeader::new("操控").show(self.ui, |ui| {
-            character_ui(ui, character);
+            Grid::new("control")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    match &mut control.control {
+                        ControlMode::Floating { speed } => {
+                            ui.small("控制模式：悬浮");
+                            ui.end_row();
+                            ui.label("速度");
+                            ui.add(
+                                DragValue::new(speed)
+                                    .speed(10.0)
+                                    .range(1.0..=100_000.0)
+                                    .suffix(" m/s"),
+                            );
+                            ui.end_row();
+                        }
+                        ControlMode::Gliding {
+                            thrust,
+                            gravity,
+                            lift,
+                            drag,
+                            momentum,
+                        } => {
+                            ui.small("控制模式：滑翔");
+                            ui.end_row();
+                            ui.label("推力");
+                            ui.add(
+                                DragValue::new(thrust)
+                                    .speed(1.0)
+                                    .range(0.0..=200.0)
+                                    .suffix(" m/s²"),
+                            );
+                            ui.end_row();
+                            ui.label("重力");
+                            ui.add(
+                                DragValue::new(gravity)
+                                    .speed(0.1)
+                                    .range(0.0..=50.0)
+                                    .suffix(" m/s²"),
+                            );
+                            ui.end_row();
+                            ui.label("升力");
+                            ui.add(
+                                DragValue::new(lift)
+                                    .speed(1e-3)
+                                    .range(0.0..=0.5)
+                                    .suffix(" m²/kg"),
+                            );
+                            ui.end_row();
+                            ui.label("阻力");
+                            ui.add(DragValue::new(drag).speed(1e-3).range(0.0..=1.0));
+                            ui.end_row();
+                            ui.label("速度");
+                            ui.monospace(format!("{:.0} m/s", momentum.length()));
+                            ui.end_row();
+                        }
+                    }
+                    ui.label("鼠标灵敏度");
+                    ui.add(Slider::new(&mut control.mouse_sensitivity, 0.1e-3..=2.0e-3));
+                });
         });
     }
 
@@ -572,73 +633,6 @@ impl OverlayFrame<'_> {
             }
         });
     }
-}
-
-fn character_ui(ui: &mut Ui, character: &mut Character) {
-    Grid::new("camera_position")
-        .num_columns(2)
-        .spacing([8.0, 4.0])
-        .show(ui, |ui| {
-            match &mut character.control {
-                ControlMode::Floating { speed } => {
-                    ui.small("控制模式：悬浮");
-                    ui.end_row();
-                    ui.label("速度");
-                    ui.add(
-                        DragValue::new(speed)
-                            .speed(10.0)
-                            .range(1.0..=100_000.0)
-                            .suffix(" m/s"),
-                    );
-                    ui.end_row();
-                }
-                ControlMode::Gliding {
-                    thrust,
-                    gravity,
-                    lift,
-                    drag,
-                    momentum,
-                } => {
-                    ui.small("控制模式：滑翔");
-                    ui.end_row();
-                    ui.label("推力");
-                    ui.add(
-                        DragValue::new(thrust)
-                            .speed(1.0)
-                            .range(0.0..=200.0)
-                            .suffix(" m/s²"),
-                    );
-                    ui.end_row();
-                    ui.label("重力");
-                    ui.add(
-                        DragValue::new(gravity)
-                            .speed(0.1)
-                            .range(0.0..=50.0)
-                            .suffix(" m/s²"),
-                    );
-                    ui.end_row();
-                    ui.label("升力");
-                    ui.add(
-                        DragValue::new(lift)
-                            .speed(1e-3)
-                            .range(0.0..=0.5)
-                            .suffix(" m²/kg"),
-                    );
-                    ui.end_row();
-                    ui.label("阻力");
-                    ui.add(DragValue::new(drag).speed(1e-3).range(0.0..=1.0));
-                    ui.end_row();
-                    ui.label("速度");
-                    ui.monospace(format!("{:.0} m/s", momentum.length()));
-                    ui.end_row();
-                }
-            }
-            ui.label("鼠标灵敏度");
-            ui.add(Slider::new(
-                &mut character.mouse_sensitivity,
-                0.1e-3..=2.0e-3,
-            ));
-        });
 }
 
 fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {

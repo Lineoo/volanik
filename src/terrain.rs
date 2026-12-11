@@ -8,11 +8,7 @@ use std::{
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use wgpu::*;
 
-use crate::{
-    control::{Camera, Cycle},
-    render::RenderKit,
-    shaders::Shaders,
-};
+use crate::{camera::Camera, control::Cycle, render::RenderKit, shaders::Shaders};
 
 const GRID: u32 = 16;
 const MAX_CHUNKS: usize = 1024;
@@ -63,7 +59,7 @@ pub struct TerrainStats {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniform {
-    view_projection: [[f32; 4]; 4],
+    world_to_ndc: [[f32; 4]; 4],
     camera_radius: [f32; 4],
     center_time: [f32; 4],
     sun_amplitude: [f32; 4],
@@ -192,10 +188,10 @@ impl Terrain {
             return;
         }
 
-        let view_projection = camera.view_projection(kit.aspect_ratio());
+        let world_to_ndc = camera.world_to_ndc(kit.aspect_ratio());
         let time = cycle.time.as_secs_f32();
         let uniform = Uniform {
-            view_projection: view_projection.to_cols_array_2d(),
+            world_to_ndc: world_to_ndc.to_cols_array_2d(),
             camera_radius: [
                 camera.translation.x,
                 camera.translation.y,
@@ -221,7 +217,7 @@ impl Terrain {
             self.settings = Some(*settings);
         }
 
-        let selected = select(camera.translation, view_projection, settings);
+        let selected = select(camera.translation, world_to_ndc, settings);
         if !changed && selected == self.selected {
             return;
         }

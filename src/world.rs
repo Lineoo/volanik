@@ -1,11 +1,7 @@
 use glam::Mat4;
 use wgpu::*;
 
-use crate::{
-    atmos::AtmosUniform,
-    cloud::CloudsUniform,
-    control::{Camera, Cycle},
-};
+use crate::{atmos::AtmosUniform, camera::Camera, cloud::CloudsUniform, control::Cycle};
 
 pub struct World {
     pub buffer: Buffer,
@@ -21,12 +17,10 @@ pub struct WorldGroup {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub struct WorldUniform {
-    /// ndc -> camera
-    pub view: Mat4,
-    /// camera -> world
-    pub world: Mat4,
-    /// world -> ndc
-    pub view_projection: Mat4,
+    pub ndc_to_local: Mat4,
+    pub local_to_ndc: Mat4,
+    pub local_to_world: Mat4,
+    pub world_to_local: Mat4,
     pub time: f32,
     pub _pad: [u32; 3],
 }
@@ -141,9 +135,10 @@ impl World {
 impl WorldUniform {
     pub fn new(camera: &Camera, cycle: &Cycle, aspect: f32) -> Self {
         WorldUniform {
-            view: camera.view(aspect),
-            world: camera.world(),
-            view_projection: camera.view_projection(aspect),
+            ndc_to_local: camera.ndc_to_local(aspect),
+            local_to_ndc: camera.local_to_ndc(aspect),
+            local_to_world: camera.local_to_world(),
+            world_to_local: camera.world_to_local(),
             time: cycle.time.as_secs_f32(),
             _pad: [0; 3],
         }

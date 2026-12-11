@@ -17,7 +17,7 @@ struct VertexOutput {
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    out.clip = world.view_projection * vec4f(in.position, 1.0);
+    out.clip = world.local_to_ndc * world.world_to_local * vec4f(in.position, 1.0);
     out.normal = in.normal;
     out.uv = in.uv;
     return out;

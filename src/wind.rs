@@ -7,8 +7,9 @@ use std::{
 use glam::{Quat, Vec3};
 
 use crate::{
+    camera::Camera,
     cloud::CloudsUniform,
-    control::{Camera, Cycle},
+    control::Cycle,
     sound::{
         Frame, FrameInfo, SoundKit, SoundPass,
         dsp::{Noise, PinkNoise, Svf, block_coeff, sample_coeff, smoothstep},

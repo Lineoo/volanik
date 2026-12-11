@@ -3,8 +3,9 @@
 use crate::{
     atmos::AtmosUniform,
     building::{Building, BuildingSettings},
+    camera::Camera,
     cloud::{Cloud, CloudsUniform},
-    control::{Camera, Character, Cycle},
+    control::{Control, Cycle},
     overlay::Overlay,
     remote::Remote,
     render::Render,
@@ -20,6 +21,7 @@ use crate::{
 
 mod atmos;
 mod building;
+mod camera;
 mod cloud;
 mod control;
 mod material;
@@ -67,7 +69,7 @@ struct Volanik {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct VolanikState {
     camera: Camera,
-    character: Character,
+    control: Control,
     cycle: Cycle,
     clouds_uniform: CloudsUniform,
     terrain_settings: TerrainSettings,
@@ -124,7 +126,7 @@ impl Volanik {
             false => &self.input,
         };
 
-        let vel = (self.state.camera).update(&mut self.state.character, input, dt);
+        let vel = (self.state.control).update(&mut self.state.camera, input, dt);
         self.state.cycle.update(input, dt);
         self.state.clouds_uniform.update(dt);
         self.state.wind_settings.update(
@@ -139,7 +141,7 @@ impl Volanik {
         self.overlay.frame(&self.render, |frame| {
             frame.header(&self.time, &self.remote, &self.render);
             frame.camera(&mut self.state.camera);
-            frame.character(&mut self.state.character);
+            frame.control(&mut self.state.control);
             frame.cycle(&mut self.state.cycle);
             frame.atmos(&mut self.state.atmos_uniform);
             frame.clouds(&mut self.state.clouds_uniform);
