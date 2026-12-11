@@ -5,10 +5,10 @@ use std::{
     mem::size_of,
 };
 
-use glam::{Mat3, Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec3, Vec4};
 use wgpu::*;
 
-use crate::{camera::Camera, control::Cycle, render::RenderKit, shaders::Shaders};
+use crate::{camera::Camera, control::Cycle, math::noise::fbm_voise3, render::RenderKit, shaders::Shaders};
 
 const GRID: u32 = 16;
 const MAX_CHUNKS: usize = 1024;
@@ -59,17 +59,17 @@ pub struct TerrainStats {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniform {
-    world_to_ndc: [[f32; 4]; 4],
-    camera_radius: [f32; 4],
-    center_time: [f32; 4],
-    sun_amplitude: [f32; 4],
+    world_to_ndc: Mat4,
+    camera_radius: Vec4,
+    center_time: Vec4,
+    sun_amplitude: Vec4,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Vertex {
-    position: [f32; 3],
-    normal: [f32; 3],
+    position: Vec3,
+    normal: Vec3,
 }
 
 struct Mesh {
@@ -191,20 +191,15 @@ impl Terrain {
         let world_to_ndc = camera.world_to_ndc(kit.aspect_ratio());
         let time = cycle.time.as_secs_f32();
         let uniform = Uniform {
-            world_to_ndc: world_to_ndc.to_cols_array_2d(),
-            camera_radius: [
-                camera.translation.x,
-                camera.translation.y,
-                camera.translation.z,
-                settings.radius,
-            ],
-            center_time: [0.0, 0.0, -settings.radius, time],
-            sun_amplitude: [
+            world_to_ndc: world_to_ndc,
+            camera_radius: camera.translation.extend(settings.radius),
+            center_time: Vec4::new(0.0, 0.0, -settings.radius, time),
+            sun_amplitude: Vec4::new(
                 (time / 86_400.0 * TAU).cos(),
                 0.0,
                 (time / 86_400.0 * TAU).sin(),
                 settings.amplitude,
-            ],
+            ),
         };
         kit.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -278,12 +273,12 @@ impl Terrain {
             vertices: self.selected.len() * self.slot_size as usize,
             triangles: self.selected.len() * self.index_count as usize / 3,
         };
-        log::debug!(
-            "terrain: {} chunks, {} vertices, {} triangles",
-            self.stats.chunks,
-            self.stats.vertices,
-            self.stats.triangles
-        );
+        // log::debug!(
+        //     "terrain: {} chunks, {} vertices, {} triangles",
+        //     self.stats.chunks,
+        //     self.stats.vertices,
+        //     self.stats.triangles
+        // );
     }
 
     fn allocate(&mut self, device: &Device, queue: &Queue) -> u32 {
@@ -606,8 +601,8 @@ fn build(node: Node, settings: &TerrainSettings) -> Mesh {
             let dv = positions[j1 * n + i] - positions[j0 * n + i];
             let normal = du.cross(dv).normalize_or_zero();
             vertices.push(Vertex {
-                position: positions[j * n + i].to_array(),
-                normal: normal.to_array(),
+                position: positions[j * n + i],
+                normal,
             });
         }
     }
@@ -648,7 +643,7 @@ fn build(node: Node, settings: &TerrainSettings) -> Mesh {
         let dir = (position - center).normalize_or_zero();
         let normal = vertices[index].normal;
         vertices.push(Vertex {
-            position: (position - dir * skirt).to_array(),
+            position: (position - dir * skirt),
             normal,
         });
     }
@@ -667,67 +662,9 @@ fn build(node: Node, settings: &TerrainSettings) -> Mesh {
 fn height(dir: Vec3, settings: &TerrainSettings) -> f32 {
     let seed = settings.seed.to_bits();
     let p = dir * settings.frequency + Vec3::splat(settings.seed * 0.137);
-    let base = fbm(p, 5, seed);
-    let ridge = 1.0 - (fbm(p * 2.7 + Vec3::splat(11.3), 4, seed ^ 0x9e3779b9) * 2.0 - 1.0).abs();
+    let base = fbm_voise3(p, 5, seed);
+    let ridge = 1.0 - (fbm_voise3(p * 2.7 + Vec3::splat(11.3), 4, seed ^ 0x9e3779b9) * 2.0 - 1.0).abs();
     let shape = base * 0.7 + ridge * 0.3;
     (shape - 0.47) * 2.0 * settings.amplitude
 }
 
-fn fbm(mut p: Vec3, octaves: u32, seed: u32) -> f32 {
-    const ROT: Mat3 = Mat3::from_cols(
-        Vec3::new(0.00, 0.80, 0.60),
-        Vec3::new(-0.80, 0.36, -0.48),
-        Vec3::new(-0.60, -0.48, 0.64),
-    );
-
-    let mut sum = 0.0;
-    let mut amp = 0.5;
-    let mut norm = 0.0;
-    for octave in 0..octaves {
-        sum += value_noise(p, seed ^ octave.wrapping_mul(0x85ebca6b)) * amp;
-        norm += amp;
-        p = ROT * p * 2.03 + Vec3::splat(17.17 + octave as f32 * 3.71);
-        amp *= 0.5;
-    }
-    sum / norm
-}
-
-fn value_noise(p: Vec3, seed: u32) -> f32 {
-    let cell = p.floor();
-    let f = p - cell;
-    let u = f * f * (3.0 - 2.0 * f);
-    let x = cell.x as i32;
-    let y = cell.y as i32;
-    let z = cell.z as i32;
-
-    let n000 = hash(x, y, z, seed);
-    let n100 = hash(x + 1, y, z, seed);
-    let n010 = hash(x, y + 1, z, seed);
-    let n110 = hash(x + 1, y + 1, z, seed);
-    let n001 = hash(x, y, z + 1, seed);
-    let n101 = hash(x + 1, y, z + 1, seed);
-    let n011 = hash(x, y + 1, z + 1, seed);
-    let n111 = hash(x + 1, y + 1, z + 1, seed);
-
-    let x00 = n000 + (n100 - n000) * u.x;
-    let x10 = n010 + (n110 - n010) * u.x;
-    let x01 = n001 + (n101 - n001) * u.x;
-    let x11 = n011 + (n111 - n011) * u.x;
-    let y0 = x00 + (x10 - x00) * u.y;
-    let y1 = x01 + (x11 - x01) * u.y;
-    y0 + (y1 - y0) * u.z
-}
-
-fn hash(x: i32, y: i32, z: i32, seed: u32) -> f32 {
-    let mut h = (x as u32)
-        .wrapping_mul(0x8da6b343)
-        .wrapping_add((y as u32).wrapping_mul(0xd8163841))
-        .wrapping_add((z as u32).wrapping_mul(0xcb1ab31f))
-        .wrapping_add(seed);
-    h ^= h >> 16;
-    h = h.wrapping_mul(0x7feb352d);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x846ca68b);
-    h ^= h >> 16;
-    (h & 0x00ff_ffff) as f32 / 0x00ff_ffff as f32
-}

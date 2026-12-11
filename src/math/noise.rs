@@ -1,6 +1,6 @@
-use glam::{IVec2, Vec2};
+use glam::{IVec2, Mat3, Vec2, Vec3};
 
-pub fn hash2(x: i32, y: i32, seed: u32) -> f32 {
+pub fn hash12s(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x8da6_b343)
         ^ (y as u32).wrapping_mul(0xd816_3841)
         ^ seed.wrapping_mul(0xcb1a_b31f);
@@ -12,41 +12,18 @@ pub fn hash2(x: i32, y: i32, seed: u32) -> f32 {
     (h & 0x00ff_ffff) as f32 / 16_777_215.0
 }
 
-/// Tileable 2D value noise. `p` is normalized to the unit square.
-pub fn value(p: Vec2, cells: u32, seed: u32) -> f32 {
-    let scaled = p * cells as f32;
-    let base = scaled.floor();
-    let local = scaled - base;
-    let u = local * local * (3.0 - 2.0 * local);
-    let cell = base.as_ivec2();
-    let period = IVec2::splat(cells as i32);
-    let sample = |offset: IVec2| {
-        let v = (cell + offset).rem_euclid(period);
-        hash2(v.x, v.y, seed)
-    };
-    let n00 = sample(IVec2::ZERO);
-    let n10 = sample(IVec2::X);
-    let n01 = sample(IVec2::Y);
-    let n11 = sample(IVec2::X + IVec2::Y);
-    let x0 = n00 + (n10 - n00) * u.x;
-    let x1 = n01 + (n11 - n01) * u.x;
-    x0 + (x1 - x0) * u.y
-}
-
-/// Tileable fractal value noise. `cells` is the base lattice size.
-pub fn fbm(p: Vec2, cells: u32, octaves: u32, seed: u32) -> f32 {
-    let mut amplitude = 0.5;
-    let mut frequency = 1.0;
-    let mut sum = 0.0;
-    let mut norm = 0.0;
-    for octave in 0..octaves {
-        let period = (cells as f32 * frequency) as u32;
-        sum += value(p, period, seed.wrapping_add(octave)) * amplitude;
-        norm += amplitude;
-        amplitude *= 0.5;
-        frequency *= 2.0;
-    }
-    sum / norm
+pub fn hash13s(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+    let mut h = (x as u32)
+        .wrapping_mul(0x8da6b343)
+        .wrapping_add((y as u32).wrapping_mul(0xd8163841))
+        .wrapping_add((z as u32).wrapping_mul(0xcb1ab31f))
+        .wrapping_add(seed);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846ca68b);
+    h ^= h >> 16;
+    (h & 0x00ff_ffff) as f32 / 0x00ff_ffff as f32
 }
 
 /// Tileable Worley F1 distance in cell units.
@@ -62,11 +39,93 @@ pub fn worley(p: Vec2, cells: u32, seed: u32) -> f32 {
             let point = cell + offset;
             let wrapped = point.rem_euclid(IVec2::splat(cells as i32));
             let jitter = Vec2::new(
-                hash2(wrapped.x, wrapped.y, seed),
-                hash2(wrapped.x, wrapped.y, seed ^ 0x9e37_79b9),
+                hash12s(wrapped.x, wrapped.y, seed),
+                hash12s(wrapped.x, wrapped.y, seed ^ 0x9e37_79b9),
             );
             closest = closest.min(local.distance_squared(offset.as_vec2() + jitter));
         }
     }
     closest.sqrt()
+}
+
+/// Tileable fractal value noise. `cells` is the base lattice size.
+pub fn fbm_vnoise2c(p: Vec2, cells: u32, octaves: u32, seed: u32) -> f32 {
+    let mut amplitude = 0.5;
+    let mut frequency = 1.0;
+    let mut sum = 0.0;
+    let mut norm = 0.0;
+    for octave in 0..octaves {
+        let period = (cells as f32 * frequency) as u32;
+        sum += vnoise2c(p, period, seed.wrapping_add(octave)) * amplitude;
+        norm += amplitude;
+        amplitude *= 0.5;
+        frequency *= 2.0;
+    }
+    sum / norm
+}
+
+pub fn fbm_voise3(mut p: Vec3, octaves: u32, seed: u32) -> f32 {
+    const ROT: Mat3 = Mat3::from_cols(
+        Vec3::new(0.00, 0.80, 0.60),
+        Vec3::new(-0.80, 0.36, -0.48),
+        Vec3::new(-0.60, -0.48, 0.64),
+    );
+
+    let mut sum = 0.0;
+    let mut amp = 0.5;
+    let mut norm = 0.0;
+    for octave in 0..octaves {
+        sum += vnoise3(p, seed ^ octave.wrapping_mul(0x85ebca6b)) * amp;
+        norm += amp;
+        p = ROT * p * 2.03 + Vec3::splat(17.17 + octave as f32 * 3.71);
+        amp *= 0.5;
+    }
+    sum / norm
+}
+
+/// Tileable 2D value noise. `p` is normalized to the unit square.
+pub fn vnoise2c(p: Vec2, cells: u32, seed: u32) -> f32 {
+    let scaled = p * cells as f32;
+    let base = scaled.floor();
+    let local = scaled - base;
+    let u = local * local * (3.0 - 2.0 * local);
+    let cell = base.as_ivec2();
+    let period = IVec2::splat(cells as i32);
+    let sample = |offset: IVec2| {
+        let v = (cell + offset).rem_euclid(period);
+        hash12s(v.x, v.y, seed)
+    };
+    let n00 = sample(IVec2::ZERO);
+    let n10 = sample(IVec2::X);
+    let n01 = sample(IVec2::Y);
+    let n11 = sample(IVec2::X + IVec2::Y);
+    let x0 = n00 + (n10 - n00) * u.x;
+    let x1 = n01 + (n11 - n01) * u.x;
+    x0 + (x1 - x0) * u.y
+}
+
+pub fn vnoise3(p: Vec3, seed: u32) -> f32 {
+    let cell = p.floor();
+    let f = p - cell;
+    let u = f * f * (3.0 - 2.0 * f);
+    let x = cell.x as i32;
+    let y = cell.y as i32;
+    let z = cell.z as i32;
+
+    let n000 = hash13s(x, y, z, seed);
+    let n100 = hash13s(x + 1, y, z, seed);
+    let n010 = hash13s(x, y + 1, z, seed);
+    let n110 = hash13s(x + 1, y + 1, z, seed);
+    let n001 = hash13s(x, y, z + 1, seed);
+    let n101 = hash13s(x + 1, y, z + 1, seed);
+    let n011 = hash13s(x, y + 1, z + 1, seed);
+    let n111 = hash13s(x + 1, y + 1, z + 1, seed);
+
+    let x00 = n000 + (n100 - n000) * u.x;
+    let x10 = n010 + (n110 - n010) * u.x;
+    let x01 = n001 + (n101 - n001) * u.x;
+    let x11 = n011 + (n111 - n011) * u.x;
+    let y0 = x00 + (x10 - x00) * u.y;
+    let y1 = x01 + (x11 - x01) * u.y;
+    y0 + (y1 - y0) * u.z
 }

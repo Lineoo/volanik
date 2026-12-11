@@ -272,12 +272,12 @@ fn concrete(size: u32) -> Vec<u8> {
                 (x as f32 + 0.5) / size as f32,
                 (y as f32 + 0.5) / size as f32,
             );
-            let broad = noise::fbm(uv, 3, 5, 11);
-            let mottle = noise::fbm(uv, 6, 4, 23);
-            let fine = noise::fbm(uv, 16, 3, 37);
+            let broad = noise::fbm_vnoise2c(uv, 3, 5, 11);
+            let mottle = noise::fbm_vnoise2c(uv, 6, 4, 23);
+            let fine = noise::fbm_vnoise2c(uv, 16, 3, 37);
             let aggregate = noise::worley(uv, 96, 51);
             let pore = noise::worley(uv, 160, 83);
-            let grain = noise::hash2(x as i32, y as i32, 97);
+            let grain = noise::hash12s(x as i32, y as i32, 97);
 
             let mut value = 0.55;
             value += (broad - 0.5) * 0.10;
