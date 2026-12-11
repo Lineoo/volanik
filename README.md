@@ -18,6 +18,9 @@
     - `noise` - 值噪声、Worley 噪声与 fbm
 - `atmos` - 大气参数
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
+    - `lod` - 四叉树节点选择、视锥裁剪与 LOD 误差
+    - `chunk` - 分块网格生成、裙边与高度采样
+    - `pool` - GPU 顶点槽位、索引缓冲与分块缓存
 - `world` - 世界 uniform
 - `control` - 场景参数控制，相机变换
 - `time` - 实际时间控制，FPS 和 dt
