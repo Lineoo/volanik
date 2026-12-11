@@ -44,6 +44,7 @@ pub struct Input {
     pub f: bool,
     pub z: bool,
     pub x: bool,
+    pub space: bool,
 }
 
 impl MainEventLoop {
@@ -201,6 +202,7 @@ impl ApplicationHandler for MainEventLoop {
                     PhysicalKey::Code(KeyCode::KeyF) => window.main.input.f = pressed,
                     PhysicalKey::Code(KeyCode::KeyZ) => window.main.input.z = pressed,
                     PhysicalKey::Code(KeyCode::KeyX) => window.main.input.x = pressed,
+                    PhysicalKey::Code(KeyCode::Space) => window.main.input.space = pressed,
                     PhysicalKey::Code(KeyCode::KeyM) if pressed => {
                         window.main.state.sound_settings.muted.toggle();
                     }

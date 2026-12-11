@@ -522,6 +522,47 @@ impl OverlayFrame<'_> {
                             ui.monospace(format!("{:.0} m/s", momentum.length()));
                             ui.end_row();
                         }
+                        ControlMode::Walking {
+                            speed,
+                            gravity,
+                            jump,
+                            momentum,
+                            grounded,
+                            ..
+                        } => {
+                            ui.small("控制模式：行走");
+                            ui.end_row();
+                            ui.label("速度");
+                            ui.add(
+                                DragValue::new(speed)
+                                    .speed(0.1)
+                                    .range(0.1..=100.0)
+                                    .suffix(" m/s"),
+                            );
+                            ui.end_row();
+                            ui.label("重力");
+                            ui.add(
+                                DragValue::new(gravity)
+                                    .speed(0.1)
+                                    .range(0.0..=100.0)
+                                    .suffix(" m/s²"),
+                            );
+                            ui.end_row();
+                            ui.label("跳跃");
+                            ui.add(
+                                DragValue::new(jump)
+                                    .speed(0.1)
+                                    .range(0.0..=100.0)
+                                    .suffix(" m/s"),
+                            );
+                            ui.end_row();
+                            ui.label("当前速度");
+                            ui.monospace(format!("{:.0} m/s", momentum.length()));
+                            ui.end_row();
+                            ui.label("落地");
+                            ui.monospace(if *grounded { "是" } else { "否" });
+                            ui.end_row();
+                        }
                     }
                     ui.label("鼠标灵敏度");
                     ui.add(Slider::new(&mut control.mouse_sensitivity, 0.1e-3..=2.0e-3));

@@ -30,6 +30,7 @@ mod material;
 mod math;
 mod mesh;
 mod overlay;
+mod physics;
 mod remote;
 mod render;
 mod shaders;
@@ -128,7 +129,10 @@ impl Volanik {
             false => &self.input,
         };
 
-        let vel = (self.state.control).update(&mut self.state.camera, input, dt);
+        let vel = {
+            let world = physics::World::new(0.0, self.building.shapes().iter().copied());
+            (self.state.control).update(&mut self.state.camera, input, dt, &world)
+        };
         self.state.cycle.update(input, dt);
         self.state.clouds_uniform.update(dt);
         self.state.wind_settings.update(

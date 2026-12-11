@@ -4,11 +4,12 @@ use glam::{Quat, Vec2, Vec3};
 use wgpu::*;
 
 use crate::{
+    material::Material,
     math::{self, noise},
     mesh::{self, Geometry, Mesh},
+    physics::Obb,
     render::RenderKit,
     shaders::Shaders,
-    material::Material,
     world::World,
 };
 
@@ -52,6 +53,7 @@ pub struct Building {
     pipeline: RenderPipeline,
     material: Material,
     mesh: Option<Mesh>,
+    shapes: Vec<Obb>,
     built: Option<BuildingSettings>,
 }
 
@@ -79,6 +81,7 @@ impl Building {
             pipeline,
             material,
             mesh: None,
+            shapes: Vec::new(),
             built: None,
         }
     }
@@ -86,6 +89,7 @@ impl Building {
     pub fn prepare(&mut self, kit: RenderKit, settings: &BuildingSettings) {
         if !settings.enabled {
             self.mesh = None;
+            self.shapes.clear();
             self.built = None;
             return;
         }
@@ -94,11 +98,17 @@ impl Building {
         }
 
         let mut geometry = Geometry::default();
+        self.shapes.clear();
         for pillar in scatter(settings) {
             pillar_geometry(&mut geometry, &pillar);
+            self.shapes.push(pillar.shape());
         }
         self.mesh = (!geometry.is_empty()).then(|| Mesh::new(kit.device, "building", &geometry));
         self.built = Some(*settings);
+    }
+
+    pub fn shapes(&self) -> &[Obb] {
+        &self.shapes
     }
 
     pub fn reload(&mut self, kit: RenderKit) {
@@ -153,6 +163,16 @@ struct Pillar {
     width: f32,
     depth: f32,
     height: f32,
+}
+
+impl Pillar {
+    fn shape(&self) -> Obb {
+        Obb {
+            center: self.base + self.rotation * Vec3::new(0.0, 0.0, self.height * 0.5),
+            half: Vec3::new(self.width * 0.5, self.depth * 0.5, self.height * 0.5),
+            rotation: self.rotation,
+        }
+    }
 }
 
 fn scatter(settings: &BuildingSettings) -> Vec<Pillar> {
