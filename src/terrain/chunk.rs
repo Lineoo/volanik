@@ -5,8 +5,6 @@ use std::mem::size_of;
 use glam::Vec3;
 use wgpu::{VertexAttribute, VertexBufferLayout, VertexFormat, VertexStepMode};
 
-use crate::math::noise::fbm_voise3;
-
 use super::{TerrainSettings, lod::Node};
 
 const GRID: usize = 16;
@@ -72,7 +70,7 @@ pub fn build(node: Node, settings: &TerrainSettings) -> Chunk {
     for j in 0..=GRID {
         for i in 0..=GRID {
             let dir = node.dir(i as f32 / GRID as f32, j as f32 / GRID as f32);
-            positions.push(center + dir * (radius + height(dir, settings)));
+            positions.push(center + dir * (radius + settings.height(dir)));
         }
     }
 
@@ -140,14 +138,4 @@ fn perimeter() -> Vec<usize> {
     border.extend((0..GRID).rev().map(|i| GRID * n + i));
     border.extend((1..GRID).rev().map(|j| j * n));
     border
-}
-
-fn height(dir: Vec3, settings: &TerrainSettings) -> f32 {
-    let seed = settings.seed.to_bits();
-    let p = dir * settings.frequency + Vec3::splat(settings.seed * 0.137);
-    let base = fbm_voise3(p, 5, seed);
-    let ridge =
-        1.0 - (fbm_voise3(p * 2.7 + Vec3::splat(11.3), 4, seed ^ 0x9e37_79b9) * 2.0 - 1.0).abs();
-    let shape = base * 0.7 + ridge * 0.3;
-    (shape - 0.47) * 2.0 * settings.amplitude
 }

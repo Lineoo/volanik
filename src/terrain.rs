@@ -10,7 +10,9 @@ use std::{borrow::Cow, mem::size_of};
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::*;
 
-use crate::{camera::Camera, cycle::Cycle, render::RenderKit, shaders::Shaders};
+use crate::{
+    camera::Camera, cycle::Cycle, math::noise::fbm_voise3, render::RenderKit, shaders::Shaders,
+};
 
 use lod::{Change, Selection};
 use pool::ChunkPool;
@@ -21,6 +23,7 @@ pub struct TerrainSettings {
     pub enabled: bool,
     pub radius: f32,
     pub amplitude: f32,
+    pub base: f32,
     pub frequency: f32,
     pub seed: f32,
     pub lod: f32,
@@ -33,11 +36,24 @@ impl Default for TerrainSettings {
             enabled: true,
             radius: 6_371_000.0,
             amplitude: 8_000.0,
+            base: -17_000.0,
             frequency: 100.0,
             seed: 0.0,
             lod: 0.45,
             max_depth: 6,
         }
+    }
+}
+
+impl TerrainSettings {
+    fn height(&self, dir: Vec3) -> f32 {
+        let seed = self.seed.to_bits();
+        let p = dir * self.frequency + Vec3::splat(self.seed * 0.137);
+        let base = fbm_voise3(p, 5, seed);
+        let ridge = 1.0
+            - (fbm_voise3(p * 2.7 + Vec3::splat(11.3), 4, seed ^ 0x9e37_79b9) * 2.0 - 1.0).abs();
+        let shape = base * 0.7 + ridge * 0.3;
+        (shape - 0.47) * 2.0 * (self.amplitude - self.base) + self.base
     }
 }
 
