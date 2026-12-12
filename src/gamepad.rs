@@ -111,11 +111,11 @@ impl Gamepad {
         input.stick = shape(left, deadzone, MOVE_CURVE);
         input.look = shape(right, deadzone, LOOK_CURVE);
         input.lift = value(&gamepad, Button::RightTrigger2) - value(&gamepad, Button::LeftTrigger2);
-        input.roll = scalar(gamepad.is_pressed(Button::RightTrigger))
-            - scalar(gamepad.is_pressed(Button::LeftTrigger));
+        input.roll = scalar(gamepad.is_pressed(Button::DPadLeft))
+            - scalar(gamepad.is_pressed(Button::DPadRight));
         input.day = scalar(gamepad.is_pressed(Button::DPadRight))
             - scalar(gamepad.is_pressed(Button::DPadLeft));
-        input.pad_jump = gamepad.is_pressed(Button::South);
+        input.pad_jump = gamepad.is_pressed(Button::RightTrigger);
         input.pad_focus = gamepad.is_pressed(Button::RightThumb);
 
         actions

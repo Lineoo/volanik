@@ -43,10 +43,10 @@
 
 **手柄**
 
-- LT2/RT2 降升
-- LT/RT 滚转
-- LS 移动 RS 视角缩放
+- LT2/RT2 降升 RT 跳跃
+- LS 移动 RS 视角和缩放
 - B (East) 切换模式 A (South) 跳跃
+- DPadLeft/DPadRight 滚转
 - DPadUp/Down 调节速度
 
 # 坐标系 & 常量 #
