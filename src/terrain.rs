@@ -39,7 +39,7 @@ impl Default for TerrainSettings {
             amplitude: 8_000.0,
             base: -17_000.0,
             frequency: 100.0,
-            seed: 0.0,
+            seed: 0.8,
             lod: 0.45,
             max_depth: 6,
         }
@@ -54,7 +54,7 @@ impl TerrainSettings {
         let ridge = 1.0
             - (fbm_voise3(p * 2.7 + Vec3::splat(11.3), 4, seed ^ 0x9e37_79b9) * 2.0 - 1.0).abs();
         let shape = base * 0.7 + ridge * 0.3;
-        (shape - 0.47) * 2.0 * (self.amplitude - self.base) + self.base
+        shape * (self.amplitude - self.base) + self.base
     }
 }
 

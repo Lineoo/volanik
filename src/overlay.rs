@@ -22,7 +22,7 @@ use crate::{
     render::{Render, RenderKit},
     skybox::SkyboxUniform,
     sound::{Sound, SoundSettings},
-    terrain::{Terrain, TerrainSettings, TerrainStats},
+    terrain::{Terrain, TerrainSettings},
     time::Time,
     wind::WindSettings,
     window::Input,
@@ -737,10 +737,67 @@ impl OverlayFrame<'_> {
         });
     }
 
-    pub fn terrain(&mut self, terrain: &mut TerrainSettings, state: &mut Terrain) {
+    pub fn terrain(&mut self, terrain: &mut TerrainSettings, state: &Terrain) {
         self.ui.separator();
         CollapsingHeader::new("地形").show(self.ui, |ui| {
-            terrain_ui(ui, terrain, state.stats());
+            ui.checkbox(&mut terrain.enabled, "启用");
+            Grid::new("terrain_settings")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("半径");
+                    ui.add(
+                        DragValue::new(&mut terrain.radius)
+                            .speed(100.0)
+                            .range(500.0..=1e7),
+                    );
+                    ui.end_row();
+
+                    ui.label("基础高度");
+                    ui.add(DragValue::new(&mut terrain.base).speed(10.0));
+                    ui.end_row();
+
+                    ui.label("起伏");
+                    ui.add(
+                        DragValue::new(&mut terrain.amplitude)
+                            .speed(10.0)
+                            .range(0.0..=1e5),
+                    );
+                    ui.end_row();
+
+                    ui.label("噪声频率");
+                    ui.add(
+                        DragValue::new(&mut terrain.frequency)
+                            .speed(0.05)
+                            .range(0.1..=1000.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("噪声种子");
+                    ui.add(DragValue::new(&mut terrain.seed).speed(0.1));
+                    ui.end_row();
+
+                    ui.label("LOD 阈值");
+                    ui.add(
+                        DragValue::new(&mut terrain.lod)
+                            .speed(0.01)
+                            .range(0.05..=4.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("最大层级");
+                    ui.add(DragValue::new(&mut terrain.max_depth).range(0..=14));
+                    ui.end_row();
+                });
+            let stats = state.stats();
+            ui.label(
+                RichText::new(format!(
+                    "{} 块 · {} 顶点 · {} 三角",
+                    stats.chunks, stats.vertices, stats.triangles
+                ))
+                .small()
+                .weak(),
+            );
         });
     }
 
@@ -1017,62 +1074,6 @@ fn building_ui(ui: &mut Ui, settings: &mut BuildingSettings) {
 }
 
 // utils //
-
-fn terrain_ui(ui: &mut Ui, terrain: &mut TerrainSettings, stats: TerrainStats) {
-    ui.checkbox(&mut terrain.enabled, "启用");
-    Grid::new("terrain_settings")
-        .num_columns(2)
-        .spacing([8.0, 4.0])
-        .show(ui, |ui| {
-            ui.label("半径");
-            ui.add(
-                DragValue::new(&mut terrain.radius)
-                    .speed(100.0)
-                    .range(500.0..=1e7),
-            );
-            ui.end_row();
-
-            ui.label("起伏");
-            ui.add(
-                DragValue::new(&mut terrain.amplitude)
-                    .speed(10.0)
-                    .range(0.0..=1e5),
-            );
-            ui.end_row();
-
-            ui.label("噪声频率");
-            ui.add(
-                DragValue::new(&mut terrain.frequency)
-                    .speed(0.05)
-                    .range(0.1..=1000.0),
-            );
-            ui.end_row();
-
-            ui.label("噪声种子");
-            ui.add(DragValue::new(&mut terrain.seed).speed(0.1));
-            ui.end_row();
-
-            ui.label("LOD 阈值");
-            ui.add(
-                DragValue::new(&mut terrain.lod)
-                    .speed(0.01)
-                    .range(0.05..=4.0),
-            );
-            ui.end_row();
-
-            ui.label("最大层级");
-            ui.add(DragValue::new(&mut terrain.max_depth).range(0..=14));
-            ui.end_row();
-        });
-    ui.label(
-        RichText::new(format!(
-            "{} 块 · {} 顶点 · {} 三角",
-            stats.chunks, stats.vertices, stats.triangles
-        ))
-        .small()
-        .weak(),
-    );
-}
 
 fn format_time(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;

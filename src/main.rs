@@ -153,7 +153,7 @@ impl Volanik {
             frame.cycle(&mut self.state.cycle);
             frame.skybox(&mut self.state.skybox_uniform);
             frame.clouds(&mut self.state.clouds_uniform);
-            frame.terrain(&mut self.state.terrain_settings, &mut self.terrain);
+            frame.terrain(&mut self.state.terrain_settings, &self.terrain);
             frame.wind(&mut self.state.wind_settings);
             frame.building(&mut self.state.building_settings);
             frame.sound(&mut self.state.sound_settings, &self.sound);
