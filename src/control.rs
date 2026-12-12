@@ -21,6 +21,8 @@ pub struct Control {
     pub roll_speed: f32,
     pub scroll_sensitivity: f32,
     pub mouse_sensitivity: f32,
+    pub stick_sensitivity: f32,
+    pub stick_deadzone: f32,
     pub control: ControlMode,
     pub floating: Floating,
     pub gliding: Gliding,
@@ -100,6 +102,8 @@ impl Default for Control {
             roll_speed: 0.01,
             scroll_sensitivity: 0.001,
             mouse_sensitivity: 0.001,
+            stick_sensitivity: 2.2,
+            stick_deadzone: 0.15,
             control: ControlMode::Floating,
             floating: Floating::default(),
             gliding: Gliding::default(),
@@ -146,22 +150,24 @@ impl Control {
     ) -> Vec3 {
         let scalar = |x: bool| if x { 1f32 } else { 0f32 };
         let dir = Vec3::new(
-            scalar(input.d) - scalar(input.a),
-            scalar(input.r) - scalar(input.f),
-            scalar(input.s) - scalar(input.w),
+            scalar(input.d) - scalar(input.a) + input.stick.x,
+            scalar(input.r) - scalar(input.f) + input.lift,
+            scalar(input.s) - scalar(input.w) - input.stick.y,
         );
 
-        let target_fov = match self.focus {
+        let target_fov = match self.focus || input.pad_focus {
             true => self.focus_fov,
             false => self.base_fov,
         };
         camera.fov += (target_fov - camera.fov) * lpc(dt.as_secs_f32(), self.focus_tau);
 
         let dt = dt.as_secs_f32();
+        let look = input.look * (self.stick_sensitivity * dt);
+        camera.rot *= Quat::from_euler(EulerRot::YXZ, -look.x, look.y, 0.0);
+        let roll = (scalar(input.q) - scalar(input.e) + input.roll) * self.roll_speed;
         match self.control {
             ControlMode::Floating => {
                 let speed = self.floating.speed;
-                let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
 
@@ -177,7 +183,6 @@ impl Control {
                     drag,
                     momentum,
                 } = &mut self.gliding;
-                let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
 
                 let speed = momentum.length();
@@ -214,12 +219,12 @@ impl Control {
                     velocity,
                     grounded,
                 } = &mut self.walking;
-                let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
 
-                let jumped = input.space && !*jump_held;
-                *jump_held = input.space;
+                let jump_pressed = input.space || input.pad_jump;
+                let jumped = jump_pressed && !*jump_held;
+                *jump_held = jump_pressed;
 
                 let travel = velocity.length().max(*speed) * dt;
                 let steps = (dt / MAX_STEP)
@@ -227,7 +232,10 @@ impl Control {
                     .max(travel / (BODY.radius * 0.5))
                     .clamp(1.0, 256.0) as u32;
                 let step = dt / steps as f32;
-                let wish = horizon(camera.rot) * dir.with_y(0.0).normalize_or_zero() * *speed;
+                let wish_dir = dir.with_y(0.0);
+                let wish = horizon(camera.rot)
+                    * wish_dir.normalize_or_zero()
+                    * (*speed * wish_dir.length().min(1.0));
                 let jumped = jumped && *grounded;
 
                 *grounded = false;

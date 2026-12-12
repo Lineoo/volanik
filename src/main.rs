@@ -24,6 +24,7 @@ mod camera;
 mod cloud;
 mod control;
 mod cycle;
+mod gamepad;
 mod material;
 mod math;
 mod mesh;
@@ -127,10 +128,9 @@ impl Volanik {
             false => &self.input,
         };
 
-        let vel = {
-            let world = physics::World::new(0.0, self.building.shapes().iter().copied());
-            (self.state.control).update(&mut self.state.camera, input, dt, &world)
-        };
+        let world = physics::World::new(0.0, self.building.shapes().iter().copied());
+        let vel = (self.state.control).update(&mut self.state.camera, input, dt, &world);
+
         self.state.cycle.update(input, dt);
         self.state.clouds_uniform.update(dt);
         self.state.wind_settings.update(
@@ -143,7 +143,7 @@ impl Volanik {
 
         let mut reload_requested = false;
         self.overlay.frame(&self.render, |frame| {
-            frame.header(&self.time, &self.remote, &self.render);
+            frame.header(&self.time, &self.remote, &self.render, &self.input);
             frame.camera(&mut self.state.camera);
             frame.control(&mut self.state.control);
             frame.cycle(&mut self.state.cycle);

@@ -8,6 +8,7 @@
     - `building.wgsl` 混凝土建筑
 - `main` - 程序入口
 - `window` - winit 窗口管理和输入管理
+- `gamepad` - 手柄轮询、热插拔与映射
 - `render` - GPU 资源管理
 - `skybox` - 天空盒与大气渲染
 - `cloud` - 体积云渲染

@@ -4,6 +4,7 @@ use std::{collections::HashSet, path::Path, sync::Arc, time::Instant};
 
 use egui::*;
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
+use gilrs::PowerInfo;
 use wgpu::{CommandEncoder, Device, Queue, RenderPass};
 use winit::{
     dpi::PhysicalPosition,
@@ -24,6 +25,7 @@ use crate::{
     terrain::{Terrain, TerrainSettings, TerrainStats},
     time::Time,
     wind::WindSettings,
+    window::Input,
 };
 
 const TARGET_FRAME_SECONDS: f32 = 1.0 / 60.0;
@@ -367,7 +369,7 @@ pub struct OverlayFrame<'frame> {
 }
 
 impl OverlayFrame<'_> {
-    pub fn header(&mut self, time: &Time, remote: &Remote, render: &Render) {
+    pub fn header(&mut self, time: &Time, remote: &Remote, render: &Render, input: &Input) {
         self.ui.horizontal(|ui| {
             let fps_color = if time.fps_avg() >= 55.0 {
                 Color32::from_rgb(120, 220, 150)
@@ -396,6 +398,11 @@ impl OverlayFrame<'_> {
             .small()
             .weak(),
         );
+        let status = match &input.pad {
+            Some((name, power)) => format!("手柄 {name} - {}", power_text(*power)),
+            None => "手柄未连接".to_owned(),
+        };
+        self.ui.label(RichText::new(status).small().weak());
     }
 
     pub fn camera(&mut self, camera: &mut Camera) {
@@ -569,6 +576,13 @@ impl OverlayFrame<'_> {
                     }
                     ui.label("鼠标灵敏度");
                     ui.add(Slider::new(&mut control.mouse_sensitivity, 0.1e-3..=2.0e-3));
+                    ui.end_row();
+                    ui.label("摇杆灵敏度");
+                    ui.add(Slider::new(&mut control.stick_sensitivity, 0.5..=6.0).suffix(" rad/s"));
+                    ui.end_row();
+                    ui.label("摇杆死区");
+                    ui.add(Slider::new(&mut control.stick_deadzone, 0.0..=0.4));
+                    ui.end_row();
                 });
         });
     }
@@ -1063,6 +1077,16 @@ fn format_time(seconds: f64) -> String {
         (total / 60) % 60,
         total % 60
     )
+}
+
+fn power_text(power: PowerInfo) -> String {
+    match power {
+        PowerInfo::Wired => "有线".to_owned(),
+        PowerInfo::Discharging(level) => format!("电池 {level}%"),
+        PowerInfo::Charging(level) => format!("充电 {level}%"),
+        PowerInfo::Charged => "已充满".to_owned(),
+        PowerInfo::Unknown => "电量未知".to_owned(),
+    }
 }
 
 fn fresh_raw_input(pixels_per_point: f32) -> RawInput {

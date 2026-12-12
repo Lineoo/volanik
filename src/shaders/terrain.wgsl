@@ -6,6 +6,7 @@ struct Terrain {
 }
 
 @group(0) @binding(0) var<uniform> terrain: Terrain;
+@group(0) @binding(2) var<uniform> atmos: Skybox;
 
 struct VertexInput {
     @location(0) position: vec3f,

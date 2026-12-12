@@ -1,19 +1,22 @@
 use std::sync::Arc;
 
-use glam::DVec2;
+use gilrs::PowerInfo;
+use glam::{DVec2, Vec2};
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
     event::{
         ButtonSource, DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta,
-        PointerSource, WindowEvent,
+        PointerSource, StartCause, WindowEvent,
     },
     event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
     window::{CursorGrabMode, Window, WindowAttributes, WindowId},
 };
 
-use crate::{Volanik, VolanikState, overlay::Overlay, remote::Remote, render::Render};
+use crate::{
+    Volanik, VolanikState, gamepad::Gamepad, overlay::Overlay, remote::Remote, render::Render,
+};
 
 #[derive(Default)]
 pub struct MainEventLoop {
@@ -23,6 +26,7 @@ pub struct MainEventLoop {
 struct MainWindow {
     inner: Arc<dyn Window>,
     mouse: Mouse,
+    gamepad: Gamepad,
     main: Volanik,
 }
 
@@ -45,6 +49,14 @@ pub struct Input {
     pub z: bool,
     pub x: bool,
     pub space: bool,
+    pub stick: Vec2,
+    pub look: Vec2,
+    pub lift: f32,
+    pub roll: f32,
+    pub day: f32,
+    pub pad_jump: bool,
+    pub pad_focus: bool,
+    pub pad: Option<(String, PowerInfo)>,
 }
 
 impl MainEventLoop {
@@ -78,6 +90,7 @@ impl ApplicationHandler for MainEventLoop {
         self.window = Some(MainWindow {
             inner: window,
             mouse: Mouse::default(),
+            gamepad: Gamepad::new(),
             main: Volanik::create(render, overlay, remote, input, state),
         });
     }
@@ -85,6 +98,34 @@ impl ApplicationHandler for MainEventLoop {
     fn proxy_wake_up(&mut self, _event_loop: &dyn ActiveEventLoop) {
         if let Some(window) = &self.window {
             window.inner.request_redraw();
+        }
+    }
+
+    fn new_events(&mut self, _event_loop: &dyn ActiveEventLoop, _cause: StartCause) {
+        let Some(window) = &mut self.window else {
+            return;
+        };
+
+        let deadzone = window.main.state.control.stick_deadzone;
+        let focused = window.inner.has_focus();
+        let actions = window
+            .gamepad
+            .poll(&mut window.main.input, deadzone, focused);
+        if actions.switch_mode {
+            window.main.state.control.switch_control();
+        }
+        if actions.toggle_overlay {
+            window.main.overlay.toggle_visible();
+        }
+        if actions.toggle_mute {
+            window.main.state.sound_settings.muted.toggle();
+        }
+        if actions.speed != 0 {
+            window
+                .main
+                .state
+                .control
+                .mouse_scroll(actions.speed as f32 * 20.0);
         }
     }
 

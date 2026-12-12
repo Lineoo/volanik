@@ -11,6 +11,7 @@ struct VertexOutput {
 }
 
 @group(0) @binding(0) var<uniform> world: World;
+@group(0) @binding(2) var<uniform> atmos: Skybox;
 @group(1) @binding(0) var concrete: texture_2d<f32>;
 @group(1) @binding(1) var concrete_sampler: sampler;
 

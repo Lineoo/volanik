@@ -28,10 +28,10 @@ impl Default for Cycle {
 impl Cycle {
     pub fn update(&mut self, input: &Input, dt: Duration) {
         let dt = dt.as_secs_f32();
-        if input.x {
+        if input.x || input.day > 0.5 {
             self.phase += dt * 100.0 / self.period();
         }
-        if input.z {
+        if input.z || input.day < -0.5 {
             self.phase -= dt * 100.0 / self.period();
         }
         if !self.paused {
