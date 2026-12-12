@@ -84,7 +84,9 @@ impl Sound {
     }
 
     pub fn play(&self, f: impl FnOnce(&mut SoundPass)) {
-        let mut spass = SoundPass { ops: SmallVec::new() };
+        let mut spass = SoundPass {
+            ops: SmallVec::new(),
+        };
         f(&mut spass);
         self.tx.send(spass).unwrap();
     }
@@ -104,7 +106,7 @@ pub struct SoundPass {
 }
 
 pub struct FrameInfo {
-    pub sample_rate: f32,
+    pub dt: f32,
 }
 
 pub struct Frame {
@@ -136,7 +138,9 @@ fn stream<T: SizedSample + FromSample<f32>>(
                     left: 0.0,
                     right: 0.0,
                 };
-                let info = FrameInfo { sample_rate };
+                let info = FrameInfo {
+                    dt: 1.0 / sample_rate,
+                };
                 for op in &mut spass.ops {
                     op(&mut frame, &info);
                 }

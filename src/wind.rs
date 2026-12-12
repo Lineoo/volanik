@@ -9,9 +9,10 @@ use crate::{
     camera::Camera,
     cloud::CloudsUniform,
     cycle::Cycle,
+    math::{lpc, smoothstep},
     sound::{
-        Frame, FrameInfo, SoundKit, SoundPass,
-        dsp::{Noise, PinkNoise, Svf, block_coeff, sample_coeff, smoothstep},
+        Frame, FrameInfo, SoundPass,
+        dsp::{Noise, PinkNoise, Svf},
     },
 };
 
@@ -79,9 +80,9 @@ pub struct Wind {
 }
 
 impl Wind {
-    pub fn new(kit: SoundKit, seed: u32) -> Self {
+    pub fn new(seed: u32) -> Self {
         Wind {
-            inner: Arc::new(Mutex::new(Inner::new(kit, seed))),
+            inner: Arc::new(Mutex::new(Inner::new(seed))),
         }
     }
 
@@ -114,11 +115,11 @@ struct Inner {
 }
 
 impl Inner {
-    fn new(kit: SoundKit, seed: u32) -> Self {
+    fn new(seed: u32) -> Self {
         Self {
             left: Voice::new(seed),
             right: Voice::new(seed ^ 0x9e37_79b9),
-            gust_signal: Gust::new(seed ^ 0x85eb_ca6b, kit.config.sample_rate as f32),
+            gust_signal: Gust::new(seed ^ 0x85eb_ca6b),
             altitude: 0.0,
             daylight: 0.0,
             speed: 0.0,
@@ -137,17 +138,17 @@ impl Inner {
         let speed = (params.speed / 400.0).clamp(0.0, 1.0).sqrt();
         let cloud = params.cloud.clamp(0.0, 1.0);
 
-        self.altitude += (altitude - self.altitude) * block_coeff(dt, 1.5);
-        self.daylight += (daylight - self.daylight) * block_coeff(dt, 2.0);
-        self.speed += (speed - self.speed) * block_coeff(dt, 0.35);
-        self.cloud += (cloud - self.cloud) * block_coeff(dt, 2.0);
-        self.gain += (params.gain.clamp(0.0, 2.0) - self.gain) * block_coeff(dt, 0.3);
-        self.gust += (params.gust.clamp(0.0, 2.0) - self.gust) * block_coeff(dt, 0.3);
-        self.tone += (params.tone.clamp(0.25, 2.0) - self.tone) * block_coeff(dt, 0.5);
+        self.altitude += (altitude - self.altitude) * lpc(dt, 1.5);
+        self.daylight += (daylight - self.daylight) * lpc(dt, 2.0);
+        self.speed += (speed - self.speed) * lpc(dt, 0.35);
+        self.cloud += (cloud - self.cloud) * lpc(dt, 2.0);
+        self.gain += (params.gain.clamp(0.0, 2.0) - self.gain) * lpc(dt, 0.3);
+        self.gust += (params.gust.clamp(0.0, 2.0) - self.gust) * lpc(dt, 0.3);
+        self.tone += (params.tone.clamp(0.25, 2.0) - self.tone) * lpc(dt, 0.5);
 
         self.direction += dt * 0.015;
         let pan = 0.25 * (params.yaw - self.direction).sin();
-        self.pan += (pan - self.pan) * block_coeff(dt, 0.8);
+        self.pan += (pan - self.pan) * lpc(dt, 0.8);
 
         self.gust_signal.block(dt);
     }
@@ -161,7 +162,7 @@ impl Inner {
     }
 
     fn emit(&mut self, frame: &mut Frame, info: &FrameInfo) {
-        let gust = (self.gust_signal.frame() * self.gust).clamp(-1.5, 1.5);
+        let gust = (self.gust_signal.frame(info.dt) * self.gust).clamp(-1.5, 1.5);
         let sweep = gust.max(0.0);
         let brightness = self.tone;
         let cutoff = |value: f32| value * brightness;
@@ -177,8 +178,8 @@ impl Inner {
             hiss: 0.05 + 0.24 * self.speed.powf(1.5),
         };
 
-        let mut left = self.left.frame(&tone, info.sample_rate);
-        let mut right = self.right.frame(&tone, info.sample_rate);
+        let mut left = self.left.frame(&tone, info.dt);
+        let mut right = self.right.frame(&tone, info.dt);
         left *= 1.0 + self.pan;
         right *= 1.0 - self.pan;
         let amp = self.amp();
@@ -219,13 +220,13 @@ impl Voice {
         }
     }
 
-    fn frame(&mut self, tone: &Tone, sample_rate: f32) -> f32 {
+    fn frame(&mut self, tone: &Tone, dt: f32) -> f32 {
         let pink = self.pink.next(self.noise.next());
 
-        self.rumble.set(tone.rumble_cutoff, 0.7, sample_rate);
-        self.body.set(tone.body_cutoff, 0.9, sample_rate);
-        self.whistle.set(tone.whistle_cutoff, 7.0, sample_rate);
-        self.hiss.set(tone.hiss_cutoff, 0.7, sample_rate);
+        self.rumble.set(tone.rumble_cutoff, 0.7, dt);
+        self.body.set(tone.body_cutoff, 0.9, dt);
+        self.whistle.set(tone.whistle_cutoff, 7.0, dt);
+        self.hiss.set(tone.hiss_cutoff, 0.7, dt);
 
         let (low, _, _) = self.rumble.run(pink);
         let (_, band, _) = self.body.run(pink);
@@ -241,25 +242,21 @@ struct Gust {
     fast: f32,
     fast_target: f32,
     fast_timer: f32,
-    fast_coeff: f32,
     slow: f32,
     slow_target: f32,
     slow_timer: f32,
-    slow_coeff: f32,
 }
 
 impl Gust {
-    fn new(seed: u32, sample_rate: f32) -> Self {
+    fn new(seed: u32) -> Self {
         Self {
             rng: Noise::new(seed),
             fast: 0.0,
             fast_target: 0.0,
             fast_timer: 0.0,
-            fast_coeff: sample_coeff(0.55, sample_rate),
             slow: 0.0,
             slow_target: 0.0,
             slow_timer: 0.0,
-            slow_coeff: sample_coeff(2.5, sample_rate),
         }
     }
 
@@ -277,9 +274,9 @@ impl Gust {
         }
     }
 
-    fn frame(&mut self) -> f32 {
-        self.fast += (self.fast_target - self.fast) * self.fast_coeff;
-        self.slow += (self.slow_target - self.slow) * self.slow_coeff;
+    fn frame(&mut self, dt: f32) -> f32 {
+        self.fast += (self.fast_target - self.fast) * lpc(dt, 0.55);
+        self.slow += (self.slow_target - self.slow) * lpc(dt, 2.5);
         self.fast * 0.55 + self.slow * 0.45
     }
 }

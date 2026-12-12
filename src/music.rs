@@ -5,10 +5,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::sound::{
-    SoundKit, SoundPass,
-    dsp::{Noise, sample_coeff},
-};
+use crate::{math::lpc, sound::{
+    SoundPass,
+    dsp::Noise,
+}};
 
 const ATTACK: f32 = 0.50;
 const DECAY: f32 = 2.6;
@@ -24,9 +24,9 @@ pub struct Music {
 }
 
 impl Music {
-    pub fn new(kit: SoundKit) -> Self {
+    pub fn new() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(Inner::new(kit.config.sample_rate as f32))),
+            inner: Arc::new(Mutex::new(Inner::new())),
         }
     }
 
@@ -36,9 +36,9 @@ impl Music {
 
     pub fn emit(&self, spass: &mut SoundPass) {
         let inner = self.inner.clone();
-        spass.ops.push(Box::new(move |frame, _info| {
+        spass.ops.push(Box::new(move |frame, info| {
             let mut inner = inner.lock().unwrap();
-            let (left, right) = inner.frame();
+            let (left, right) = inner.frame(info.dt);
             frame.left += left;
             frame.right += right;
         }));
@@ -51,36 +51,30 @@ struct Inner {
     next: usize,
     timer: f32,
     degree: usize,
-    sample_rate: f32,
     gain: f32,
     gain_target: f32,
-    gain_coeff: f32,
     delay_left: Vec<f32>,
     delay_right: Vec<f32>,
     delay_pos: usize,
 }
 
 impl Inner {
-    fn new(sample_rate: f32) -> Self {
-        let sample_rate = sample_rate.max(8_000.0);
-        let delay_len = (DELAY * sample_rate) as usize;
+    fn new() -> Self {
         Self {
             rng: Noise::new(0x5eed_1a7e),
             voices: std::array::from_fn(|_| Voice::new()),
             next: 0,
             timer: 1.5,
             degree: 2,
-            sample_rate,
             gain: 0.0,
             gain_target: 0.0,
-            gain_coeff: sample_coeff(GAIN_SMOOTHING, sample_rate),
-            delay_left: vec![0.0; delay_len],
-            delay_right: vec![0.0; delay_len],
+            delay_left: vec![],
+            delay_right: vec![],
             delay_pos: 0,
         }
     }
 
-    fn trigger(&mut self) {
+    fn trigger(&mut self, dt: f32) {
         self.timer = 0.9 + self.rng.next().abs() * 1.9;
         if self.rng.next() < 0.2 {
             return;
@@ -102,24 +96,27 @@ impl Inner {
             .position(|voice| !voice.active)
             .unwrap_or(self.next);
         self.next = (slot + 1) % VOICES;
-        self.voices[slot].trigger(freq, pan, self.sample_rate);
+        self.voices[slot].trigger(freq, pan, dt);
     }
 
-    fn frame(&mut self) -> (f32, f32) {
-        let dt = 1.0 / self.sample_rate;
+    fn frame(&mut self, dt: f32) -> (f32, f32) {
         self.timer -= dt;
         if self.timer <= 0.0 {
-            self.trigger();
+            self.trigger(dt);
         }
 
         let mut left = 0.0;
         let mut right = 0.0;
         for voice in &mut self.voices {
-            let sample = voice.frame(self.sample_rate);
+            let sample = voice.frame(dt);
             left += sample * (1.0 - voice.pan);
             right += sample * (1.0 + voice.pan);
         }
-        self.gain += (self.gain_target - self.gain) * self.gain_coeff;
+        self.gain += (self.gain_target - self.gain) * lpc(dt, GAIN_SMOOTHING);
+
+        let delay_len = (DELAY / dt) as usize;
+        self.delay_left.resize(delay_len, 0.0);
+        self.delay_right.resize(delay_len, 0.0);
 
         let pos = self.delay_pos;
         let echo_left = self.delay_left[pos];
@@ -154,20 +151,20 @@ impl Voice {
         }
     }
 
-    fn trigger(&mut self, freq: f32, pan: f32, sample_rate: f32) {
+    fn trigger(&mut self, freq: f32, pan: f32, dt: f32) {
         self.phase = 0.0;
-        self.step = freq / sample_rate;
+        self.step = freq * dt;
         self.age = 0.0;
         self.pan = pan;
         self.active = true;
     }
 
-    fn frame(&mut self, sample_rate: f32) -> f32 {
+    fn frame(&mut self, dt: f32) -> f32 {
         if !self.active {
             return 0.0;
         }
 
-        self.age += 1.0 / sample_rate;
+        self.age += dt;
         let decay = (-self.age / DECAY).exp();
         if decay < 1.0e-4 {
             self.active = false;

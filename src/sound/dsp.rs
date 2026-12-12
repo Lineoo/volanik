@@ -47,9 +47,9 @@ pub struct Svf {
 }
 
 impl Svf {
-    pub fn set(&mut self, cutoff: f32, q: f32, sample_rate: f32) {
-        let cutoff = cutoff.clamp(10.0, sample_rate * 0.45);
-        let g = (PI * cutoff / sample_rate).tan();
+    pub fn set(&mut self, cutoff: f32, q: f32, dt: f32) {
+        let cutoff = cutoff.clamp(10.0, 0.45 / dt);
+        let g = (PI * cutoff * dt).tan();
         let k = 1.0 / q.max(0.05);
         self.g = g;
         self.k = k;
@@ -83,17 +83,4 @@ impl DcBlocker {
         self.y = y;
         y
     }
-}
-
-pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-pub fn sample_coeff(tau: f32, sample_rate: f32) -> f32 {
-    1.0 - (-1.0 / (tau * sample_rate)).exp()
-}
-
-pub fn block_coeff(dt: f32, tau: f32) -> f32 {
-    1.0 - (-dt / tau).exp()
 }

@@ -101,10 +101,9 @@ impl Volanik {
         let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
         let sound = Sound::new();
-        let sound_kit = sound.kit();
-        let wind = Wind::new(sound_kit, 0x1c93_1ed5);
-        let music = Music::new(sound_kit);
-        let synth = Synth::new(sound_kit);
+        let wind = Wind::new(0x1c93_1ed5);
+        let music = Music::new();
+        let synth = Synth::new();
 
         Volanik {
             render,
