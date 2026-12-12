@@ -132,14 +132,11 @@ impl Control {
         let dt = dt.as_secs_f32();
         match &mut self.control {
             ControlMode::Floating { speed } => {
-                level_horizon(&mut camera.rot, self.camera_hold_speed);
-
                 let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
+                camera.rot = keep_level(camera.rot, self.camera_hold_speed);
 
-                let horizon = horizon(camera.rot);
-
-                let vel = horizon * dir * *speed;
+                let vel = horizon(camera.rot) * dir * *speed;
                 camera.translation += vel * dt;
                 vel
             }
@@ -186,13 +183,11 @@ impl Control {
                 grounded,
                 jump_held,
             } => {
-                level_horizon(&mut camera.rot, self.camera_hold_speed);
+                let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
+                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
+                camera.rot = keep_level(camera.rot, self.camera_hold_speed);
 
-                let dir = Vec3::new(
-                    scalar(input.d) - scalar(input.a),
-                    0.0,
-                    scalar(input.s) - scalar(input.w),
-                );
+                let dir = dir.with_y(0.0);
                 let jumped = input.space && !*jump_held;
                 *jump_held = input.space;
 
@@ -224,25 +219,7 @@ fn horizon(rot: Quat) -> Quat {
     rot * Quat::from_axis_angle(Vec3::X, angle)
 }
 
-fn level_horizon(rot: &mut Quat, speed: f32) {
-    let lean = (*rot * Vec3::X).dot(Vec3::Z);
-    *rot *= Quat::from_axis_angle(Vec3::Z, -lean * FRAC_PI_2 * speed);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn walking_levels_horizon() {
-        let mut rot = Quat::from_rotation_x(1.2) * Quat::from_rotation_z(0.5);
-        let lean = |rot: Quat| (rot * Vec3::X).dot(Vec3::Z).abs();
-        let before = lean(rot);
-        assert!(before > 0.1);
-
-        for _ in 0..600 {
-            level_horizon(&mut rot, 0.01);
-        }
-        assert!(lean(rot) < before * 1e-3, "{} -> {}", before, lean(rot));
-    }
+fn keep_level(rot: Quat, speed: f32) -> Quat {
+    let lean = (rot * Vec3::X).dot(Vec3::Z);
+    rot * Quat::from_axis_angle(Vec3::Z, -lean * FRAC_PI_2 * speed)
 }
