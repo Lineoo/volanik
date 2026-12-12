@@ -12,7 +12,7 @@ use crate::{
     math::{lpc, smoothstep},
     sound::{
         Frame, FrameInfo, SoundPass,
-        dsp::{Noise, PinkNoise, Svf},
+        dsp::{Drift, Noise, PinkNoise, Svf},
     },
 };
 
@@ -102,7 +102,7 @@ impl Wind {
 struct Inner {
     left: Voice,
     right: Voice,
-    gust_signal: Gust,
+    gust_signal: Drift,
     altitude: f32,
     daylight: f32,
     speed: f32,
@@ -119,7 +119,7 @@ impl Inner {
         Self {
             left: Voice::new(seed),
             right: Voice::new(seed ^ 0x9e37_79b9),
-            gust_signal: Gust::new(seed ^ 0x85eb_ca6b),
+            gust_signal: Drift::new(seed ^ 0x85eb_ca6b),
             altitude: 0.0,
             daylight: 0.0,
             speed: 0.0,
@@ -234,49 +234,5 @@ impl Voice {
         let (_, _, high) = self.hiss.run(pink);
 
         low * tone.rumble + band * tone.body + whistle * tone.whistle + high * tone.hiss
-    }
-}
-
-struct Gust {
-    rng: Noise,
-    fast: f32,
-    fast_target: f32,
-    fast_timer: f32,
-    slow: f32,
-    slow_target: f32,
-    slow_timer: f32,
-}
-
-impl Gust {
-    fn new(seed: u32) -> Self {
-        Self {
-            rng: Noise::new(seed),
-            fast: 0.0,
-            fast_target: 0.0,
-            fast_timer: 0.0,
-            slow: 0.0,
-            slow_target: 0.0,
-            slow_timer: 0.0,
-        }
-    }
-
-    fn block(&mut self, dt: f32) {
-        self.fast_timer -= dt;
-        if self.fast_timer <= 0.0 {
-            self.fast_target = self.rng.next();
-            self.fast_timer = 0.4 + self.rng.next().abs() * 1.6;
-        }
-
-        self.slow_timer -= dt;
-        if self.slow_timer <= 0.0 {
-            self.slow_target = self.rng.next();
-            self.slow_timer = 3.0 + self.rng.next().abs() * 7.0;
-        }
-    }
-
-    fn frame(&mut self, dt: f32) -> f32 {
-        self.fast += (self.fast_target - self.fast) * lpc(dt, 0.55);
-        self.slow += (self.slow_target - self.slow) * lpc(dt, 2.5);
-        self.fast * 0.55 + self.slow * 0.45
     }
 }

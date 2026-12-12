@@ -2,6 +2,8 @@
 
 use std::f32::consts::PI;
 
+use crate::math::lpc;
+
 pub struct Noise(u32);
 
 impl Noise {
@@ -82,5 +84,92 @@ impl DcBlocker {
         self.x = x;
         self.y = y;
         y
+    }
+}
+
+/// Stereo echo with cross-fed feedback, returning dry and wet mixed.
+pub struct Delay {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    pos: usize,
+    time: f32,
+    feedback: f32,
+    mix: f32,
+}
+
+impl Delay {
+    pub fn new(time: f32, feedback: f32, mix: f32) -> Self {
+        Self {
+            left: Vec::new(),
+            right: Vec::new(),
+            pos: 0,
+            time,
+            feedback,
+            mix,
+        }
+    }
+
+    pub fn frame(&mut self, left: f32, right: f32, dt: f32) -> (f32, f32) {
+        let len = ((self.time / dt) as usize).max(1);
+        self.left.resize(len, 0.0);
+        self.right.resize(len, 0.0);
+        if self.pos >= len {
+            self.pos = 0;
+        }
+
+        let pos = self.pos;
+        let echo_left = self.left[pos];
+        let echo_right = self.right[pos];
+        self.left[pos] = left + echo_right * self.feedback;
+        self.right[pos] = right + echo_left * self.feedback;
+        self.pos = (pos + 1) % len;
+
+        (left + echo_left * self.mix, right + echo_right * self.mix)
+    }
+}
+
+/// Two-octave smoothed random signal in `[-1, 1]`.
+pub struct Drift {
+    rng: Noise,
+    fast: f32,
+    fast_target: f32,
+    fast_timer: f32,
+    slow: f32,
+    slow_target: f32,
+    slow_timer: f32,
+}
+
+impl Drift {
+    pub fn new(seed: u32) -> Self {
+        Self {
+            rng: Noise::new(seed),
+            fast: 0.0,
+            fast_target: 0.0,
+            fast_timer: 0.0,
+            slow: 0.0,
+            slow_target: 0.0,
+            slow_timer: 0.0,
+        }
+    }
+
+    /// Re-rolls the targets, meant for control-rate updates.
+    pub fn block(&mut self, dt: f32) {
+        self.fast_timer -= dt;
+        if self.fast_timer <= 0.0 {
+            self.fast_target = self.rng.next();
+            self.fast_timer = 0.4 + self.rng.next().abs() * 1.6;
+        }
+
+        self.slow_timer -= dt;
+        if self.slow_timer <= 0.0 {
+            self.slow_target = self.rng.next();
+            self.slow_timer = 3.0 + self.rng.next().abs() * 7.0;
+        }
+    }
+
+    pub fn frame(&mut self, dt: f32) -> f32 {
+        self.fast += (self.fast_target - self.fast) * lpc(dt, 0.55);
+        self.slow += (self.slow_target - self.slow) * lpc(dt, 2.5);
+        self.fast * 0.55 + self.slow * 0.45
     }
 }

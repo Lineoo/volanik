@@ -5,10 +5,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::{math::lpc, sound::{
-    SoundPass,
-    dsp::Noise,
-}};
+use crate::{
+    math::lpc,
+    sound::{
+        SoundPass,
+        dsp::{Delay, Noise},
+    },
+};
 
 const ATTACK: f32 = 0.50;
 const DECAY: f32 = 2.6;
@@ -53,9 +56,7 @@ struct Inner {
     degree: usize,
     gain: f32,
     gain_target: f32,
-    delay_left: Vec<f32>,
-    delay_right: Vec<f32>,
-    delay_pos: usize,
+    echo: Delay,
 }
 
 impl Inner {
@@ -68,9 +69,7 @@ impl Inner {
             degree: 2,
             gain: 0.0,
             gain_target: 0.0,
-            delay_left: vec![],
-            delay_right: vec![],
-            delay_pos: 0,
+            echo: Delay::new(DELAY, FEEDBACK, WET),
         }
     }
 
@@ -114,21 +113,9 @@ impl Inner {
         }
         self.gain += (self.gain_target - self.gain) * lpc(dt, GAIN_SMOOTHING);
 
-        let delay_len = (DELAY / dt) as usize;
-        self.delay_left.resize(delay_len, 0.0);
-        self.delay_right.resize(delay_len, 0.0);
+        let (left, right) = self.echo.frame(left, right, dt);
 
-        let pos = self.delay_pos;
-        let echo_left = self.delay_left[pos];
-        let echo_right = self.delay_right[pos];
-        self.delay_left[pos] = left + echo_right * FEEDBACK;
-        self.delay_right[pos] = right + echo_left * FEEDBACK;
-        self.delay_pos = (pos + 1) % self.delay_left.len();
-
-        (
-            (left + echo_left * WET) * self.gain,
-            (right + echo_right * WET) * self.gain,
-        )
+        (left * self.gain, right * self.gain)
     }
 }
 
