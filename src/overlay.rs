@@ -16,7 +16,7 @@ use crate::{
     building::BuildingSettings,
     camera::Camera,
     cloud::CloudsUniform,
-    control::{Control, ControlMode},
+    control::{Control, ControlMode, Gliding, Walking},
     cycle::Cycle,
     remote::Remote,
     render::{Render, RenderKit},
@@ -469,8 +469,9 @@ impl OverlayFrame<'_> {
                 .num_columns(2)
                 .spacing([8.0, 4.0])
                 .show(ui, |ui| {
-                    match &mut control.control {
-                        ControlMode::Floating { speed } => {
+                    match control.control {
+                        ControlMode::Floating => {
+                            let speed = &mut control.floating.speed;
                             ui.small("控制模式：悬浮");
                             ui.end_row();
                             ui.label("速度");
@@ -482,13 +483,14 @@ impl OverlayFrame<'_> {
                             );
                             ui.end_row();
                         }
-                        ControlMode::Gliding {
-                            thrust,
-                            gravity,
-                            lift,
-                            drag,
-                            momentum,
-                        } => {
+                        ControlMode::Gliding => {
+                            let Gliding {
+                                thrust,
+                                gravity,
+                                lift,
+                                drag,
+                                momentum,
+                            } = &mut control.gliding;
                             ui.small("控制模式：滑翔");
                             ui.end_row();
                             ui.label("推力");
@@ -522,14 +524,15 @@ impl OverlayFrame<'_> {
                             ui.monospace(format!("{:.0} m/s", momentum.length()));
                             ui.end_row();
                         }
-                        ControlMode::Walking {
-                            speed,
-                            gravity,
-                            jump,
-                            velocity,
-                            grounded,
-                            ..
-                        } => {
+                        ControlMode::Walking => {
+                            let Walking {
+                                speed,
+                                gravity,
+                                jump,
+                                velocity,
+                                grounded,
+                                ..
+                            } = &mut control.walking;
                             ui.small("控制模式：行走");
                             ui.end_row();
                             ui.label("速度");

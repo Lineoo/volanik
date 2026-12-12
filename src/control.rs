@@ -22,6 +22,9 @@ pub struct Control {
     pub scroll_sensitivity: f32,
     pub mouse_sensitivity: f32,
     pub control: ControlMode,
+    pub floating: Floating,
+    pub gliding: Gliding,
+    pub walking: Walking,
     pub focus: bool,
     pub focus_tau: f32,
     pub base_fov: f32,
@@ -30,24 +33,64 @@ pub struct Control {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum ControlMode {
-    Floating {
-        speed: f32,
-    },
-    Gliding {
-        thrust: f32,
-        gravity: f32,
-        lift: f32,
-        drag: f32,
-        momentum: Vec3,
-    },
-    Walking {
-        speed: f32,
-        gravity: f32,
-        jump: f32,
-        velocity: Vec3,
-        grounded: bool,
-        jump_held: bool,
-    },
+    Floating,
+    Gliding,
+    Walking,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Floating {
+    pub speed: f32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Gliding {
+    pub thrust: f32,
+    pub gravity: f32,
+    pub lift: f32,
+    pub drag: f32,
+    pub momentum: Vec3,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Walking {
+    pub speed: f32,
+    pub gravity: f32,
+    pub jump: f32,
+    pub velocity: Vec3,
+    pub grounded: bool,
+    pub jump_held: bool,
+}
+
+impl Default for Floating {
+    fn default() -> Self {
+        Self { speed: 1000.0 }
+    }
+}
+
+impl Default for Gliding {
+    fn default() -> Self {
+        Self {
+            thrust: 20.0,
+            gravity: 9.81,
+            lift: 0.05,
+            drag: 0.02,
+            momentum: Vec3::ZERO,
+        }
+    }
+}
+
+impl Default for Walking {
+    fn default() -> Self {
+        Self {
+            speed: 1.5,
+            gravity: 9.81,
+            jump: 3.5,
+            velocity: Vec3::ZERO,
+            grounded: false,
+            jump_held: false,
+        }
+    }
 }
 
 impl Default for Control {
@@ -57,7 +100,10 @@ impl Default for Control {
             roll_speed: 0.01,
             scroll_sensitivity: 0.001,
             mouse_sensitivity: 0.001,
-            control: ControlMode::Floating { speed: 1000.0 },
+            control: ControlMode::Floating,
+            floating: Floating::default(),
+            gliding: Gliding::default(),
+            walking: Walking::default(),
             focus: false,
             focus_tau: 0.1,
             base_fov: 1.8,
@@ -69,38 +115,20 @@ impl Default for Control {
 impl Control {
     pub fn switch_control(&mut self) {
         self.control = match self.control {
-            ControlMode::Floating { .. } => ControlMode::Gliding {
-                thrust: 20.0,
-                gravity: 9.81,
-                lift: 0.05,
-                drag: 0.02,
-                momentum: Vec3::ZERO,
-            },
-            ControlMode::Gliding { .. } => ControlMode::Walking {
-                speed: 1.5,
-                gravity: 9.81,
-                jump: 3.5,
-                velocity: Vec3::ZERO,
-                jump_held: false,
-                grounded: false,
-            },
-            ControlMode::Walking { .. } => ControlMode::Floating { speed: 1000.0 },
+            ControlMode::Floating => ControlMode::Gliding,
+            ControlMode::Gliding => ControlMode::Walking,
+            ControlMode::Walking => ControlMode::Floating,
         };
     }
 
     pub fn mouse_scroll(&mut self, delta: f32) {
         let factor = (delta * self.scroll_sensitivity).exp();
-        match &mut self.control {
-            ControlMode::Floating { speed } => {
-                *speed *= factor;
-            }
-            ControlMode::Gliding { thrust, .. } => {
-                *thrust *= factor;
-            }
-            ControlMode::Walking { speed, .. } => {
-                *speed *= factor;
-            }
-        }
+        let speed = match self.control {
+            ControlMode::Floating => &mut self.floating.speed,
+            ControlMode::Gliding => &mut self.gliding.thrust,
+            ControlMode::Walking => &mut self.walking.speed,
+        };
+        *speed *= factor;
     }
 
     pub fn mouse_delta(&self, camera: &mut Camera, delta: DVec2) {
@@ -130,23 +158,25 @@ impl Control {
         camera.fov += (target_fov - camera.fov) * lpc(dt.as_secs_f32(), self.focus_tau);
 
         let dt = dt.as_secs_f32();
-        match &mut self.control {
-            ControlMode::Floating { speed } => {
+        match self.control {
+            ControlMode::Floating => {
+                let speed = self.floating.speed;
                 let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
 
-                let vel = horizon(camera.rot) * dir * *speed;
+                let vel = horizon(camera.rot) * dir * speed;
                 camera.translation += vel * dt;
                 vel
             }
-            ControlMode::Gliding {
-                thrust,
-                gravity,
-                lift,
-                drag,
-                momentum,
-            } => {
+            ControlMode::Gliding => {
+                let Gliding {
+                    thrust,
+                    gravity,
+                    lift,
+                    drag,
+                    momentum,
+                } = &mut self.gliding;
                 let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
 
@@ -175,14 +205,15 @@ impl Control {
                 }
                 *momentum
             }
-            ControlMode::Walking {
-                jump_held,
-                speed,
-                gravity,
-                jump,
-                velocity,
-                grounded,
-            } => {
+            ControlMode::Walking => {
+                let Walking {
+                    jump_held,
+                    speed,
+                    gravity,
+                    jump,
+                    velocity,
+                    grounded,
+                } = &mut self.walking;
                 let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
