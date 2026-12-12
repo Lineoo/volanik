@@ -6,11 +6,8 @@ use std::{
 };
 
 use crate::{
-    math::lpc,
-    sound::{
-        SoundPass,
-        dsp::{Delay, Noise},
-    },
+    math::{lpc, noise::Noise},
+    sound::{SoundPass, dsp::Delay},
 };
 
 const ROOT: f32 = 220.0;

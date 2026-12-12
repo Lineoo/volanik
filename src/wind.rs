@@ -9,10 +9,14 @@ use crate::{
     camera::Camera,
     cloud::CloudsUniform,
     cycle::Cycle,
-    math::{lpc, smoothstep},
+    math::{
+        lpc,
+        noise::{Noise, PinkNoise},
+        smoothstep,
+    },
     sound::{
         Frame, FrameInfo, SoundPass,
-        dsp::{Drift, Noise, PinkNoise, Svf},
+        dsp::{Drift, Svf},
     },
 };
 

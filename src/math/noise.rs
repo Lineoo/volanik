@@ -129,3 +129,38 @@ pub fn vnoise3(p: Vec3, seed: u32) -> f32 {
     let y1 = x01 + (x11 - x01) * u.y;
     y0 + (y1 - y0) * u.z
 }
+
+// stated noise, usually for audio
+
+pub struct Noise(u32);
+
+impl Noise {
+    pub fn new(seed: u32) -> Self {
+        Self(seed.max(1))
+    }
+
+    pub fn next(&mut self) -> f32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        (x as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+}
+
+#[derive(Default)]
+pub struct PinkNoise {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+}
+
+impl PinkNoise {
+    pub fn next(&mut self, white: f32) -> f32 {
+        self.b0 = 0.99765 * self.b0 + white * 0.099046;
+        self.b1 = 0.96300 * self.b1 + white * 0.296516;
+        self.b2 = 0.57000 * self.b2 + white * 1.052691;
+        (self.b0 + self.b1 + self.b2 + white * 0.1848) * 0.25
+    }
+}

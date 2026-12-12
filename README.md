@@ -2,22 +2,39 @@
 
 一些程序化生成的内容。
 
+# 架构 #
+
+- `main` - 程序入口
+- *第三方依赖* - 来自 crates.io 的依赖
+
+**1. 算法与设备**
+
+- `math` - 数学工具
+    - `noise` - 值噪声、Worley 噪声与 fbm
+- `render` - GPU 资源管理
+- `window` - winit 窗口管理和输入管理
+- `gamepad` - 手柄轮询、热插拔与映射
+- `sound` - 声音系统
+    - `dsp` - 声音处理
 - `shaders/` WGSL 着色器，以及其拼接与热重载
     - `common.wgsl` 噪声，哈希和常量
     - `atmos.wgsl` 行星与大气
     - `building.wgsl` 混凝土建筑
-- `main` - 程序入口
-- `window` - winit 窗口管理和输入管理
-- `gamepad` - 手柄轮询、热插拔与映射
-- `render` - GPU 资源管理
+
+**2. 引擎**
+
+- `overlay` - egui 调试面板
+- `remote` - 远程控制
+- `physics` - 行走物理：重力、跳跃与胶囊体碰撞
+- `synth` - 声音合成
+- `mesh` - 网格缓冲、顶点布局与渲染管线
+- `material` - 程序纹理、mipmap 与采样绑定
+
+**3. 资产**
+    
 - `skybox` - 天空盒与大气渲染
 - `cloud` - 体积云渲染
 - `building` - 随机散布的柱子、程序化混凝土纹理与碰撞形状
-- `physics` - 行走物理：重力、跳跃与胶囊体碰撞
-- `mesh` - 网格缓冲、顶点布局与渲染管线
-- `material` - 程序纹理、mipmap 与采样绑定
-- `math` - 数学工具
-    - `noise` - 值噪声、Worley 噪声与 fbm
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
     - `lod` - 四叉树节点选择、视锥裁剪与 LOD 误差
     - `chunk` - 分块网格生成、裙边与高度采样
@@ -26,15 +43,12 @@
 - `control` - 场景参数控制，相机变换
 - `cycle` - 昼夜循环，周期、相位与太阳方向
 - `time` - 引擎时间，FPS 和 dt
-- `overlay` - egui 调试面板
-- `sound` - 声音系统
-    - `dsp` - 声音处理
 - `music` - 程序化背景旋律
-- `synth` - 声音合成
 - `wind` - 风声
-- `remote` - 远程控制
 
 # 操作 #
+
+**键盘**
 
 - WASD 前后左右 RF 升降 QE 滚转 Space 跳跃
 - ZX 昼夜 G 控制模式 M 静音
