@@ -689,6 +689,7 @@ impl OverlayFrame<'_> {
                 ui.checkbox(&mut settings.muted, "静音 (M)");
                 ui.separator();
                 ui.add(Slider::new(&mut settings.master, 0.0..=1.0).text("总音量"));
+                ui.add(Slider::new(&mut settings.music, 0.0..=1.0).text("旋律"));
             });
             let kit = sound.kit();
             ui.label(

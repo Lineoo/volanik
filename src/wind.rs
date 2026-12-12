@@ -36,7 +36,7 @@ impl Default for WindSettings {
     fn default() -> Self {
         Self {
             listener: Vec3::ZERO,
-            gain: 1.0,
+            gain: 0.5,
             gust: 1.0,
             tone: 1.0,
             altitude: 0.0,
@@ -125,7 +125,7 @@ impl Inner {
             cloud: 0.0,
             pan: 0.0,
             direction: 0.0,
-            gain: 1.0,
+            gain: 0.5,
             gust: 1.0,
             tone: 1.0,
         }

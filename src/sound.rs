@@ -8,10 +8,12 @@ use cpal::{
     Device, FromSample, I24, SampleFormat, SizedSample, Stream, StreamConfig, U24,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+use smallvec::SmallVec;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct SoundSettings {
     pub master: f32,
+    pub music: f32,
     pub muted: bool,
 }
 
@@ -19,6 +21,7 @@ impl Default for SoundSettings {
     fn default() -> Self {
         Self {
             master: 0.6,
+            music: 0.25,
             muted: false,
         }
     }
@@ -81,7 +84,7 @@ impl Sound {
     }
 
     pub fn play(&self, f: impl FnOnce(&mut SoundPass)) {
-        let mut spass = SoundPass { ops: Vec::new() };
+        let mut spass = SoundPass { ops: SmallVec::new() };
         f(&mut spass);
         self.tx.send(spass).unwrap();
     }
@@ -97,7 +100,7 @@ impl Sound {
 type SoundFunc = Box<dyn FnMut(&mut Frame, &FrameInfo) + Send>;
 
 pub struct SoundPass {
-    pub ops: Vec<SoundFunc>,
+    pub ops: SmallVec<[SoundFunc; 16]>,
 }
 
 pub struct FrameInfo {

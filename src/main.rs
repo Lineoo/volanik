@@ -6,6 +6,7 @@ use crate::{
     cloud::{Cloud, CloudsUniform},
     control::Control,
     cycle::Cycle,
+    music::Music,
     overlay::Overlay,
     remote::Remote,
     render::Render,
@@ -28,6 +29,7 @@ mod gamepad;
 mod material;
 mod math;
 mod mesh;
+mod music;
 mod overlay;
 mod physics;
 mod remote;
@@ -65,6 +67,7 @@ struct Volanik {
     terrain: Terrain,
     sound: Sound,
     wind: Wind,
+    music: Music,
     synth: Synth,
 }
 
@@ -100,6 +103,7 @@ impl Volanik {
         let sound = Sound::new();
         let sound_kit = sound.kit();
         let wind = Wind::new(sound_kit, 0x1c93_1ed5);
+        let music = Music::new(sound_kit);
         let synth = Synth::new(sound_kit);
 
         Volanik {
@@ -115,6 +119,7 @@ impl Volanik {
             terrain,
             sound,
             wind,
+            music,
             synth,
             state,
         }
@@ -168,6 +173,7 @@ impl Volanik {
         }
 
         self.wind.write(&self.state.wind_settings, dt);
+        self.music.write(self.state.sound_settings.music);
         self.synth.write(&self.state.sound_settings);
 
         let kit = self.render.kit();
@@ -205,6 +211,7 @@ impl Volanik {
     fn play(&self) {
         self.sound.play(move |spass| {
             self.wind.emit(spass);
+            self.music.emit(spass);
             self.synth.apply(spass);
         });
     }

@@ -29,6 +29,7 @@
 - `overlay` - egui 调试面板
 - `sound` - 声音系统
     - `dsp` - 声音处理
+- `music` - 程序化背景旋律
 - `synth` - 声音合成
 - `wind` - 风声
 - `remote` - 远程控制
@@ -38,6 +39,15 @@
 - WASD 前后左右 RF 升降 QE 滚转 Space 跳跃
 - ZX 昼夜 G 控制模式 M 静音
 - F1 面板 F2 鼠标锁 F4 重置 F5 重载 F7 退出远程
+- 滚轮调节速度 右键缩放
+
+**手柄**
+
+- LT2/RT2 降升
+- LT/RT 滚转
+- LS 移动 RS 视角缩放
+- B (East) 切换模式 A (South) 跳跃
+- DPadUp/Down 调节速度
 
 # 坐标系 & 常量 #
 
