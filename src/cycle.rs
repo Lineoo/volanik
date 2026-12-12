@@ -17,7 +17,7 @@ pub struct Cycle {
 impl Default for Cycle {
     fn default() -> Self {
         Self {
-            phase: 0.0,
+            phase: 0.25,
             period: DEFAULT_PERIOD,
             paused: false,
             speed: 1.0,

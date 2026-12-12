@@ -196,6 +196,7 @@ impl Volanik {
             &self.state.camera,
             &self.state.terrain_settings,
             &self.state.cycle,
+            &self.state.skybox_uniform,
         );
     }
 

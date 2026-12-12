@@ -12,6 +12,7 @@ use wgpu::*;
 
 use crate::{
     camera::Camera, cycle::Cycle, math::noise::fbm_voise3, render::RenderKit, shaders::Shaders,
+    skybox::SkyboxUniform,
 };
 
 use lod::{Change, Selection};
@@ -71,15 +72,23 @@ struct Uniform {
     camera_radius: Vec4,
     center: Vec4,
     sun_amplitude: Vec4,
+    atmos: SkyboxUniform,
 }
 
 impl Uniform {
-    fn new(camera: &Camera, settings: &TerrainSettings, cycle: &Cycle, aspect: f32) -> Self {
+    fn new(
+        camera: &Camera,
+        settings: &TerrainSettings,
+        cycle: &Cycle,
+        aspect: f32,
+        skybox: &SkyboxUniform,
+    ) -> Self {
         Self {
             world_to_ndc: camera.world_to_ndc(aspect),
             camera_radius: camera.translation.extend(settings.radius),
             center: Vec3::new(0.0, 0.0, -settings.radius).extend(0.0),
             sun_amplitude: cycle.sun_dir().extend(settings.amplitude),
+            atmos: *skybox,
         }
     }
 }
@@ -113,13 +122,14 @@ impl Terrain {
         camera: &Camera,
         settings: &TerrainSettings,
         cycle: &Cycle,
+        skybox: &SkyboxUniform,
     ) {
         if !settings.enabled {
             self.selection.clear();
             return;
         }
 
-        let uniform = Uniform::new(camera, settings, cycle, kit.aspect_ratio());
+        let uniform = Uniform::new(camera, settings, cycle, kit.aspect_ratio(), skybox);
         self.renderer.write(kit.queue, &uniform);
 
         match self

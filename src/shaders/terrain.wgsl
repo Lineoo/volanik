@@ -3,10 +3,10 @@ struct Terrain {
     camera_radius: vec4f,
     center: vec4f,
     sun_amplitude: vec4f,
+    atmos: Skybox,
 }
 
 @group(0) @binding(0) var<uniform> terrain: Terrain;
-@group(0) @binding(2) var<uniform> atmos: Skybox;
 
 struct VertexInput {
     @location(0) position: vec3f,
@@ -71,13 +71,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     var color = albedo * (ambient + sun_color * diffuse * 1.7);
     color += albedo * 0.06;
 
-    let distance = length(in.world - terrain.camera_radius.xyz);
-    let altitude = max(length(terrain.camera_radius.xyz - center) - radius, 0.0);
-    let fog_density = 0.0000025 * exp(-altitude / 20000.0) + 0.00000002;
-    let fog = (1.0 - exp(-distance * fog_density))
-        * (0.75 + 0.25 * smoothstep(-0.2, 0.6, dir.z));
-    let fog_color = mix(vec3f(0.42, 0.49, 0.58), vec3f(0.66, 0.76, 0.86), sun.z);
-    color = mix(color, fog_color, clamp(fog, 0.0, 1.0));
+    let camera = terrain.camera_radius.xyz;
+    let delta = in.world - camera;
+    let distance = length(delta);
+    let dir_view = delta / max(distance, 1e-3);
+    color = atmos_aerial(color, camera, dir_view, distance, terrain.sun_amplitude.xyz, terrain.atmos, 4, 2);
 
     return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
 }

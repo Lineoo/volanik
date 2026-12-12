@@ -25,6 +25,8 @@ pub struct WorldUniform {
     pub world_to_local: Mat4,
     pub sun_dir: Vec3,
     pub time: f32,
+    pub camera: Vec3,
+    _pad: f32,
 }
 
 impl World {
@@ -143,6 +145,8 @@ impl WorldUniform {
             world_to_local: camera.world_to_local(),
             sun_dir: cycle.sun_dir(),
             time: time.as_secs_f32(),
+            camera: camera.translation,
+            _pad: 0.0,
         }
     }
 }

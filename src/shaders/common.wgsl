@@ -5,6 +5,7 @@ struct World {
     world_to_local: mat4x4f,
     sun_dir: vec3f,
     time: f32,
+    camera: vec3f,
 }
 
 struct Skybox {
@@ -12,6 +13,31 @@ struct Skybox {
     @size(16) irradiation: vec3f,
     radius: f32,
     scale_height: f32,
+    fog: f32,
+}
+
+struct Ray {
+    origin: vec3f,
+    dir: vec3f,
+}
+
+// Reconstruct a view ray from NDC. The mid-depth sample avoids the far-plane
+// homogeneous w collapsing to zero at large far/near ratios.
+fn camera_ray(ndc: vec2f, ndc_to_local: mat4x4f, local_to_world: mat4x4f) -> Ray {
+    let rot = mat3x3f(
+        local_to_world[0].xyz,
+        local_to_world[1].xyz,
+        local_to_world[2].xyz
+    );
+    let pv_near = ndc_to_local * vec4f(ndc, 0.0, 1.0);
+    let pv_mid = ndc_to_local * vec4f(ndc, 0.5, 1.0);
+    let pw_near = pv_near / pv_near.w;
+    let pw_mid = pv_mid / pv_mid.w;
+
+    var ray: Ray;
+    ray.origin = (local_to_world * pw_near).xyz;
+    ray.dir = normalize(rot * (pw_mid - pw_near).xyz);
+    return ray;
 }
 
 struct Clouds {
@@ -549,6 +575,59 @@ fn spherical_height(p: vec3f) -> f32 {
 
 // Atmosphere //
 
-fn atmos_density(p: vec3f) -> f32 {
-    return exp(-spherical_height(p) / atmos.scale_height);
+fn atmos_density(p: vec3f, sky: Skybox) -> f32 {
+    return exp(-spherical_height(p) / sky.scale_height);
+}
+
+// Rayleigh single scattering over [p, p + dir * dist].
+// rgb: in-scattered radiance; a: optical depth along the view ray.
+fn atmos_scatter(
+    p: vec3f,
+    dir: vec3f,
+    dist: f32,
+    dir_sun: vec3f,
+    view_steps: i32,
+    light_steps: i32,
+    sky: Skybox,
+) -> vec4f {
+    let dir_cos = dot(dir, dir_sun);
+    let phase = 3.0 / (16.0 * PI) * (1.0 + dir_cos * dir_cos);
+
+    var inscatter = vec3f();
+    var od_view = 0.0;
+    let ds_view = dist / f32(view_steps);
+    for (var i = 0; i < view_steps; i++) {
+        let p_view = p + dir * ds_view * f32(i);
+        let density_view = atmos_density(p_view, sky);
+        od_view += density_view * ds_view;
+
+        var od_sun = 0.0;
+        let ds_sun = spherical_intersect(p_view, dir_sun, sky.radius) / f32(light_steps);
+        for (var j = 0; j < light_steps; j++) {
+            let p_sun = p_view + dir_sun * ds_sun * f32(j);
+            od_sun += atmos_density(p_sun, sky) * ds_sun;
+        }
+
+        let scatter = sky.beta_ray * phase * density_view;
+        let transmission = exp(-sky.beta_ray * (od_view + od_sun));
+        inscatter += transmission * sky.irradiation * scatter * ds_view;
+    }
+    return vec4f(inscatter, od_view);
+}
+
+// Aerial perspective: attenuate the surface by the atmosphere and add its
+// in-scatter. `fog` scales the optical depth (1 is physical, 0 disables).
+fn atmos_aerial(
+    color: vec3f,
+    p: vec3f,
+    dir: vec3f,
+    dist: f32,
+    dir_sun: vec3f,
+    sky: Skybox,
+    view_steps: i32,
+    light_steps: i32,
+) -> vec3f {
+    let s = atmos_scatter(p, dir, dist, dir_sun, view_steps, light_steps, sky);
+    let transmittance = exp(-sky.beta_ray * s.a * sky.fog);
+    return color * transmittance + s.rgb * sky.fog;
 }

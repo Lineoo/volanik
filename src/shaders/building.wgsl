@@ -8,6 +8,7 @@ struct VertexOutput {
     @builtin(position) clip: vec4f,
     @location(0) normal: vec3f,
     @location(1) uv: vec2f,
+    @location(2) world: vec3f,
 }
 
 @group(0) @binding(0) var<uniform> world: World;
@@ -21,6 +22,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.clip = world.local_to_ndc * world.world_to_local * vec4f(in.position, 1.0);
     out.normal = in.normal;
     out.uv = in.uv;
+    out.world = in.position;
     return out;
 }
 
@@ -42,7 +44,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     );
 
     let diffuse = max(dot(normal, sun), 0.0);
-    let color = albedo * (ambient + sun_color * diffuse * 1.5);
+    var color = albedo * (ambient + sun_color * diffuse * 1.5);
+
+    let delta = in.world - world.camera;
+    let distance = length(delta);
+    let dir_view = delta / max(distance, 1e-3);
+    color = atmos_aerial(color, world.camera, dir_view, distance, world.sun_dir, atmos, 4, 2);
 
     return vec4f(color, 1.0);
 }

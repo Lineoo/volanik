@@ -619,6 +619,10 @@ impl OverlayFrame<'_> {
                     );
                     ui.end_row();
 
+                    ui.label("雾");
+                    ui.add(Slider::new(&mut skybox.fog, 0.0..=2.0));
+                    ui.end_row();
+
                     ui.label("散射");
                     ui.horizontal(|ui| {
                         ui.add(

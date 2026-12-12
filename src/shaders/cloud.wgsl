@@ -28,20 +28,8 @@ fn fs_main(in: VertexOutput) -> Fragment {
         return Fragment(vec4f(0), 1.0);
     }
 
-    let rot_world = mat3x3f(
-        world.local_to_world[0].xyz,
-        world.local_to_world[1].xyz,
-        world.local_to_world[2].xyz
-    );
-
-    let pv_far = world.ndc_to_local * vec4f(in.ndc, 1.0, 1.0);
-    let pv_near = world.ndc_to_local * vec4f(in.ndc, 0.0, 1.0);
-    let pw_far = pv_far / pv_far.w;
-    let pw_near = pv_near / pv_near.w;
-    let p_near = (world.local_to_world * pw_near).xyz;
-    let dir = normalize((rot_world * (pw_far - pw_near).xyz));
-
-    return fs_clouds(p_near, dir, world.sun_dir);
+    let ray = camera_ray(in.ndc, world.ndc_to_local, world.local_to_world);
+    return fs_clouds(ray.origin, ray.dir, world.sun_dir);
 }
 
 // Clouds //
@@ -81,7 +69,7 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
         let ds_atmos = spherical_intersect(p_cloud, dir_sun, atmos.radius) / f32(clouds.atmos_step);
         for (var j = 0; j < clouds.light_step; j++) {
             let p_atmos = p_cloud + dir_sun * ds_atmos * f32(j);
-            dens_atmos += atmos_density(p_atmos) * ds_atmos;
+            dens_atmos += atmos_density(p_atmos, atmos) * ds_atmos;
         }
 
         let transmission = exp(-(clouds.absorb + clouds.scatter) * (dens + dens_sun));
@@ -98,6 +86,11 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
 
     let transmission = exp(-(clouds.absorb + clouds.scatter) * dens);
     let a = 1 - transmission;
+
+    let air = atmos_scatter(p, dir, s, dir_sun, 4, 2, atmos);
+    let transmittance = exp(-atmos.beta_ray * air.a * atmos.fog);
+    color = color * transmittance + air.rgb * atmos.fog * a;
+
     return Fragment(vec4f(color, a), depth);
 }
 
