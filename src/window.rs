@@ -217,15 +217,19 @@ impl ApplicationHandler for MainEventLoop {
             WindowEvent::PointerLeft { .. } => {
                 window.mouse.drag = None;
             }
-            WindowEvent::MouseWheel { delta, .. } => match delta {
-                MouseScrollDelta::LineDelta(_, v) => {
-                    window.main.state.control.mouse_scroll(v * 20.0);
+            WindowEvent::MouseWheel { delta, .. } => {
+                if !window.main.overlay.wants_pointer() {
+                    match delta {
+                        MouseScrollDelta::LineDelta(_, v) => {
+                            window.main.state.control.mouse_scroll(v * 20.0);
+                        }
+                        MouseScrollDelta::PixelDelta(p) => {
+                            window.main.state.control.mouse_scroll(p.y as f32);
+                        }
+                        _ => {}
+                    }
                 }
-                MouseScrollDelta::PixelDelta(p) => {
-                    window.main.state.control.mouse_scroll(p.y as f32);
-                }
-                _ => {}
-            },
+            }
             WindowEvent::KeyboardInput {
                 event: event @ KeyEvent { repeat: false, .. },
                 is_synthetic: false,

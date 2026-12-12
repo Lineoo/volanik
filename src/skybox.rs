@@ -17,7 +17,8 @@ pub struct SkyboxUniform {
 impl Default for SkyboxUniform {
     fn default() -> Self {
         Self {
-            beta_ray: Vec3A::new(5.5e-6, 13.0e-6, 22.4e-6),
+            // (real life) beta_ray: Vec3A::new(5.5e-6, 13.0e-6, 22.4e-6),
+            beta_ray: Vec3A::new(10e-6, 31e-6, 79e-6),
             irradiation: Vec3A::splat(20.0),
             radius: 100e3,
             scale_height: 8000.0,

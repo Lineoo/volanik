@@ -1,11 +1,19 @@
 # volanik #
 
-一些程序化生成的内容。
+一些有趣的程序化生成内容。
 
 # 架构 #
 
+**0. 项目根**
+
 - `main` - 程序入口
-- *第三方依赖* - 来自 crates.io 的依赖
+- *Cargo.toml* - 来自 crates.io 的依赖
+    - `winit` 窗口管理
+    - `wgpu` 渲染
+    - `gilrs` 手柄支持
+    - `axum` HTTP 接入
+    - `egui` 调试窗口
+    - `cpal` 音频流
 
 **1. 算法与设备**
 

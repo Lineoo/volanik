@@ -10,7 +10,6 @@ use crate::{
     cloud::CloudsUniform,
     cycle::Cycle,
     math::{
-        lpc,
         noise::{Noise, PinkNoise},
         smoothstep,
     },
@@ -41,7 +40,7 @@ impl Default for WindSettings {
     fn default() -> Self {
         Self {
             listener: Vec3::ZERO,
-            gain: 0.5,
+            gain: 0.1,
             gust: 1.0,
             tone: 1.0,
             altitude: 0.0,
@@ -130,29 +129,23 @@ impl Inner {
             cloud: 0.0,
             pan: 0.0,
             direction: 0.0,
-            gain: 0.5,
+            gain: 0.1,
             gust: 1.0,
             tone: 1.0,
         }
     }
 
     fn block(&mut self, params: &WindSettings, dt: f32) {
-        let altitude = (params.altitude.max(0.0) / 8_000.0).min(2.0) * 0.5;
-        let daylight = smoothstep(-0.15, 0.3, params.daylight);
-        let speed = (params.speed / 400.0).clamp(0.0, 1.0).sqrt();
-        let cloud = params.cloud.clamp(0.0, 1.0);
-
-        self.altitude += (altitude - self.altitude) * lpc(dt, 1.5);
-        self.daylight += (daylight - self.daylight) * lpc(dt, 2.0);
-        self.speed += (speed - self.speed) * lpc(dt, 0.35);
-        self.cloud += (cloud - self.cloud) * lpc(dt, 2.0);
-        self.gain += (params.gain.clamp(0.0, 2.0) - self.gain) * lpc(dt, 0.3);
-        self.gust += (params.gust.clamp(0.0, 2.0) - self.gust) * lpc(dt, 0.3);
-        self.tone += (params.tone.clamp(0.25, 2.0) - self.tone) * lpc(dt, 0.5);
+        self.altitude = (params.altitude.max(0.0) / 8_000.0).min(2.0) * 0.5;
+        self.daylight = smoothstep(-0.15, 0.3, params.daylight);
+        self.speed = (params.speed / 400.0).clamp(0.0, 1.0).sqrt();
+        self.cloud = params.cloud.clamp(0.0, 1.0);
+        self.gain = params.gain.clamp(0.0, 2.0);
+        self.gust = params.gust.clamp(0.0, 2.0);
+        self.tone = params.tone.clamp(0.25, 2.0);
 
         self.direction += dt * 0.015;
-        let pan = 0.25 * (params.yaw - self.direction).sin();
-        self.pan += (pan - self.pan) * lpc(dt, 0.8);
+        self.pan = 0.25 * (params.yaw - self.direction).sin();
 
         self.gust_signal.block(dt);
     }

@@ -12,11 +12,11 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
-            translation: Vec3::new(0.0, 0.0, 8_000.0),
+            translation: Vec3::new(0.0, 0.0, 1_000.0),
             rot: Quat::from_euler(EulerRot::ZXZ, 0.0, 1.68, 0.0),
             fov: 1.8,
-            near: 1.0,
-            far: 150_000.0,
+            near: 0.1,
+            far: 1_000_000.0,
         }
     }
 }

@@ -49,7 +49,6 @@ impl Cycle {
         self.sun_dir().z
     }
 
-    /// 当前昼夜内的时刻，单位秒，0 为午夜。
     pub fn clock(&self) -> f64 {
         ((self.phase.rem_euclid(1.0) + 0.25) % 1.0) as f64 * self.period() as f64
     }
