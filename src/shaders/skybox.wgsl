@@ -4,6 +4,7 @@ struct VertexOutput {
 }
 
 @group(0) @binding(0) var<uniform> world: World;
+@group(0) @binding(2) var<uniform> atmos: Skybox;
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {

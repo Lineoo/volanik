@@ -8,25 +8,9 @@ struct Fragment {
     @builtin(frag_depth) depth: f32,
 }
 
-struct Clouds {
-    @size(16) noise_scale: vec3f,
-    @size(16) noise_offset: vec3f,
-    density: f32,
-    step: i32,
-    dist: f32,
-    scatter: f32,
-    absorb: f32,
-    ior: f32,
-    light_step: i32,
-    light_dist: f32,
-    atmos_step: i32,
-    edge: f32,
-    random: f32,
-    enabled: f32,
-}
-
 @group(0) @binding(0) var<uniform> world: World;
 @group(0) @binding(1) var<uniform> clouds: Clouds;
+@group(0) @binding(2) var<uniform> atmos: Skybox;
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {

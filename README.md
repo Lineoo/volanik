@@ -17,7 +17,6 @@
 - `material` - 程序纹理、mipmap 与采样绑定
 - `math` - 数学工具
     - `noise` - 值噪声、Worley 噪声与 fbm
-- `atmos` - 大气参数
 - `terrain` - 噪声高度场、球面网格与四叉树 LOD
     - `lod` - 四叉树节点选择、视锥裁剪与 LOD 误差
     - `chunk` - 分块网格生成、裙边与高度采样

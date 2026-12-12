@@ -3,7 +3,7 @@ use std::time::Duration;
 use glam::{Mat4, Vec3};
 use wgpu::*;
 
-use crate::{atmos::AtmosUniform, camera::Camera, cloud::CloudsUniform, cycle::Cycle};
+use crate::{camera::Camera, cloud::CloudsUniform, cycle::Cycle, skybox::SkyboxUniform};
 
 pub struct World {
     pub buffer: Buffer,
@@ -13,7 +13,7 @@ pub struct World {
 pub struct WorldGroup {
     pub world: WorldUniform,
     pub clouds: CloudsUniform,
-    pub atmos: AtmosUniform,
+    pub skybox: SkyboxUniform,
 }
 
 #[repr(C)]
@@ -114,7 +114,7 @@ impl World {
         let (offsets, _) = World::offset_size(device);
         queue.write_buffer(&self.buffer, offsets[0], bytemuck::bytes_of(&data.world));
         queue.write_buffer(&self.buffer, offsets[1], bytemuck::bytes_of(&data.clouds));
-        queue.write_buffer(&self.buffer, offsets[2], bytemuck::bytes_of(&data.atmos));
+        queue.write_buffer(&self.buffer, offsets[2], bytemuck::bytes_of(&data.skybox));
     }
 
     fn offset_size(device: &Device) -> ([u64; 3], u64) {
@@ -122,7 +122,7 @@ impl World {
         let sizes = [
             size_of::<WorldUniform>(),
             size_of::<CloudsUniform>(),
-            size_of::<AtmosUniform>(),
+            size_of::<SkyboxUniform>(),
         ];
         let mut offset = 0;
         let offsets = std::array::from_fn(|i| {

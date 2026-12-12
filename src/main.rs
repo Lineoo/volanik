@@ -1,7 +1,6 @@
 #![windows_subsystem = "windows"]
 
 use crate::{
-    atmos::AtmosUniform,
     building::{Building, BuildingSettings},
     camera::Camera,
     cloud::{Cloud, CloudsUniform},
@@ -10,7 +9,7 @@ use crate::{
     overlay::Overlay,
     remote::Remote,
     render::Render,
-    skybox::Skybox,
+    skybox::{Skybox, SkyboxUniform},
     sound::{Sound, SoundSettings},
     synth::Synth,
     terrain::{Terrain, TerrainSettings},
@@ -20,7 +19,6 @@ use crate::{
     world::{World, WorldGroup, WorldUniform},
 };
 
-mod atmos;
 mod building;
 mod camera;
 mod cloud;
@@ -78,7 +76,7 @@ struct VolanikState {
     terrain_settings: TerrainSettings,
     sound_settings: SoundSettings,
     wind_settings: WindSettings,
-    atmos_uniform: AtmosUniform,
+    skybox_uniform: SkyboxUniform,
     building_settings: BuildingSettings,
 }
 
@@ -149,7 +147,7 @@ impl Volanik {
             frame.camera(&mut self.state.camera);
             frame.control(&mut self.state.control);
             frame.cycle(&mut self.state.cycle);
-            frame.atmos(&mut self.state.atmos_uniform);
+            frame.skybox(&mut self.state.skybox_uniform);
             frame.clouds(&mut self.state.clouds_uniform);
             frame.terrain(&mut self.state.terrain_settings, &mut self.terrain);
             frame.wind(&mut self.state.wind_settings);
@@ -185,7 +183,7 @@ impl Volanik {
                     kit.aspect_ratio(),
                 ),
                 clouds: self.state.clouds_uniform,
-                atmos: self.state.atmos_uniform,
+                skybox: self.state.skybox_uniform,
             },
         );
         self.terrain.prepare(
