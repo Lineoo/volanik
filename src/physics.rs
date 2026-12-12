@@ -1,16 +1,20 @@
-//! Character physics: gravity, jumping and capsule collision against oriented boxes.
+//! Collision geometry: oriented boxes and vertical capsule resolution.
 
 use glam::{Quat, Vec3};
-
-const EYE_HEIGHT: f32 = 1.7;
-const RADIUS: f32 = 0.35;
-const MAX_STEP: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Obb {
     pub center: Vec3,
     pub half: Vec3,
     pub rotation: Quat,
+}
+
+/// Vertical capsule used as a character's collision proxy.
+#[derive(Clone, Copy, Debug)]
+pub struct Capsule {
+    /// Distance from the bottom of the capsule to the eye.
+    pub eye_height: f32,
+    pub radius: f32,
 }
 
 pub struct World {
@@ -25,108 +29,63 @@ impl World {
             shapes: shapes.into_iter().collect(),
         }
     }
-}
 
-#[derive(Clone, Copy)]
-pub struct Walk {
-    pub speed: f32,
-    pub gravity: f32,
-    pub jump: f32,
-}
-
-pub struct Walker {
-    pub position: Vec3,
-    pub velocity: Vec3,
-    pub grounded: bool,
-}
-
-impl Walker {
-    pub fn new(position: Vec3) -> Self {
-        Self {
-            position,
-            velocity: Vec3::ZERO,
-            grounded: false,
-        }
-    }
-
-    pub fn step(&mut self, world: &World, wish: Vec3, walk: Walk, jump: bool, dt: f32) {
-        if dt <= 0.0 {
-            return;
-        }
-
-        let travel = self.velocity.length().max(walk.speed) * dt;
-        let steps = (dt / MAX_STEP)
-            .ceil()
-            .max(travel / (RADIUS * 0.5))
-            .clamp(1.0, 256.0) as u32;
-        let step = dt / steps as f32;
-        let wish = wish.normalize_or_zero() * walk.speed;
-        let jump = jump && self.grounded;
-
-        self.grounded = false;
-        for i in 0..steps {
-            self.velocity.x = wish.x;
-            self.velocity.y = wish.y;
-            if i == 0 && jump {
-                self.velocity.z = walk.jump;
-            }
-            self.velocity.z -= walk.gravity * step;
-            self.position += self.velocity * step;
-
-            for _ in 0..4 {
-                let mut hit = false;
-                for shape in &world.shapes {
-                    hit |= self.resolve(shape);
-                }
-                if !hit {
-                    break;
+    /// Resolves a capsule out of the world and cancels velocity into the
+    /// surfaces it touches. `eye` is the top sphere center.
+    ///
+    /// Returns whether the capsule is standing on an up-facing surface.
+    pub fn resolve(&self, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule) -> bool {
+        let mut grounded = false;
+        for _ in 0..4 {
+            let mut hit = false;
+            for shape in &self.shapes {
+                if let Some(normal) = resolve_shape(shape, eye, velocity, body) {
+                    hit = true;
+                    grounded |= normal.z > 0.5;
                 }
             }
-            self.contact_ground(world);
-        }
-    }
-
-    fn contact_ground(&mut self, world: &World) {
-        if self.position.z - EYE_HEIGHT <= world.ground {
-            self.position.z = world.ground + EYE_HEIGHT;
-            if self.velocity.z < 0.0 {
-                self.velocity.z = 0.0;
+            if !hit {
+                break;
             }
-            self.grounded = true;
         }
-    }
-
-    fn resolve(&mut self, shape: &Obb) -> bool {
-        let torso = self.position - Vec3::Z * (EYE_HEIGHT - RADIUS);
-        let to_local = shape.rotation.conjugate();
-        let a = to_local * (torso - shape.center);
-        let b = to_local * (self.position - shape.center);
-        let (point, box_point) = segment_box(a, b, shape.half);
-        let offset = point - box_point;
-        let distance = offset.length();
-
-        if distance >= RADIUS {
-            return false;
-        }
-
-        let (normal, signed_distance) = match distance > 1e-4 {
-            true => (shape.rotation * (offset / distance), distance),
-            false => {
-                let (local, depth) = inside_normal(point, shape.half);
-                (shape.rotation * local, -depth)
+        if eye.z - body.eye_height <= self.ground {
+            eye.z = self.ground + body.eye_height;
+            if velocity.z < 0.0 {
+                velocity.z = 0.0;
             }
-        };
-
-        self.position += normal * (RADIUS - signed_distance);
-        let into = self.velocity.dot(normal);
-        if into < 0.0 {
-            self.velocity -= normal * into;
+            grounded = true;
         }
-        if normal.z > 0.5 {
-            self.grounded = true;
-        }
-        true
+        grounded
     }
+}
+
+fn resolve_shape(shape: &Obb, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule) -> Option<Vec3> {
+    let torso = *eye - Vec3::Z * (body.eye_height - body.radius);
+    let to_local = shape.rotation.conjugate();
+    let a = to_local * (torso - shape.center);
+    let b = to_local * (*eye - shape.center);
+    let (point, box_point) = segment_box(a, b, shape.half);
+    let offset = point - box_point;
+    let distance = offset.length();
+
+    if distance >= body.radius {
+        return None;
+    }
+
+    let (normal, signed_distance) = match distance > 1e-4 {
+        true => (shape.rotation * (offset / distance), distance),
+        false => {
+            let (local, depth) = inside_normal(point, shape.half);
+            (shape.rotation * local, -depth)
+        }
+    };
+
+    *eye += normal * (body.radius - signed_distance);
+    let into = velocity.dot(normal);
+    if into < 0.0 {
+        *velocity -= normal * into;
+    }
+    Some(normal)
 }
 
 fn segment_box(a: Vec3, b: Vec3, half: Vec3) -> (Vec3, Vec3) {
@@ -160,79 +119,4 @@ fn inside_normal(point: Vec3, half: Vec3) -> (Vec3, f32) {
         }
     }
     (normal, depth)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn grounded_walker() -> Walker {
-        Walker::new(Vec3::Z * EYE_HEIGHT)
-    }
-
-    fn walk(speed: f32, gravity: f32, jump: f32) -> Walk {
-        Walk {
-            speed,
-            gravity,
-            jump,
-        }
-    }
-
-    #[test]
-    fn falls_and_lands() {
-        let world = World::new(0.0, []);
-        let mut walker = Walker::new(Vec3::Z * 200.0);
-        for _ in 0..600 {
-            walker.step(&world, Vec3::ZERO, walk(10.0, 9.81, 0.0), false, 1.0 / 60.0);
-        }
-        assert!((walker.position.z - EYE_HEIGHT).abs() < 1e-3);
-        assert!(walker.grounded);
-    }
-
-    #[test]
-    fn jumps() {
-        let world = World::new(0.0, []);
-        let mut walker = grounded_walker();
-        walker.grounded = true;
-        walker.step(
-            &world,
-            Vec3::ZERO,
-            walk(10.0, 20.0, 100.0),
-            true,
-            1.0 / 60.0,
-        );
-        assert!(walker.position.z > EYE_HEIGHT);
-
-        for _ in 0..700 {
-            walker.step(
-                &world,
-                Vec3::ZERO,
-                walk(10.0, 20.0, 100.0),
-                false,
-                1.0 / 60.0,
-            );
-        }
-        assert!(walker.grounded);
-        assert!((walker.position.z - EYE_HEIGHT).abs() < 1e-3);
-    }
-
-    #[test]
-    fn stops_at_box() {
-        let shape = Obb {
-            center: Vec3::new(100.0, 0.0, 50.0),
-            half: Vec3::new(10.0, 100.0, 50.0),
-            rotation: Quat::IDENTITY,
-        };
-        let world = World::new(0.0, [shape]);
-        let mut walker = grounded_walker();
-        for _ in 0..120 {
-            walker.step(&world, Vec3::X, walk(100.0, 9.81, 0.0), false, 1.0 / 60.0);
-        }
-        let expected = 100.0 - 10.0 - RADIUS;
-        assert!(
-            (walker.position.x - expected).abs() < 0.5,
-            "{:?}",
-            walker.position
-        );
-    }
 }

@@ -2,18 +2,18 @@ use std::{f32::consts::*, time::Duration};
 
 use glam::{DVec2, EulerRot, Quat, Vec3};
 
-use crate::{
-    camera::Camera,
-    math::lpc,
-    physics::{self, Walker},
-    window::Input,
-};
+use crate::{camera::Camera, math::lpc, physics, window::Input};
 
 const AIR_SCALE_HEIGHT: f32 = 8_000.0;
 const LIFT_ZERO: f32 = 0.4;
 const LIFT_SLOPE: f32 = 4.0;
 const LIFT_LIMIT: f32 = 1.5;
 const INDUCED_DRAG: f32 = 0.1;
+const MAX_STEP: f32 = 0.02;
+const BODY: physics::Capsule = physics::Capsule {
+    eye_height: 1.7,
+    radius: 0.35,
+};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Control {
@@ -44,7 +44,7 @@ pub enum ControlMode {
         speed: f32,
         gravity: f32,
         jump: f32,
-        momentum: Vec3,
+        velocity: Vec3,
         grounded: bool,
         jump_held: bool,
     },
@@ -80,9 +80,9 @@ impl Control {
                 speed: 1.5,
                 gravity: 9.81,
                 jump: 3.5,
-                momentum: Vec3::ZERO,
-                grounded: false,
+                velocity: Vec3::ZERO,
                 jump_held: false,
+                grounded: false,
             },
             ControlMode::Walking { .. } => ControlMode::Floating { speed: 1000.0 },
         };
@@ -176,39 +176,42 @@ impl Control {
                 *momentum
             }
             ControlMode::Walking {
+                jump_held,
                 speed,
                 gravity,
                 jump,
-                momentum,
+                velocity,
                 grounded,
-                jump_held,
             } => {
                 let roll = (scalar(input.q) - scalar(input.e)) * self.roll_speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
 
-                let dir = dir.with_y(0.0);
                 let jumped = input.space && !*jump_held;
                 *jump_held = input.space;
 
-                let mut walker = Walker::new(camera.translation);
-                walker.velocity = *momentum;
-                walker.grounded = *grounded;
-                walker.step(
-                    world,
-                    horizon(camera.rot) * dir,
-                    physics::Walk {
-                        speed: *speed,
-                        gravity: *gravity,
-                        jump: *jump,
-                    },
-                    jumped,
-                    dt,
-                );
-                camera.translation = walker.position;
-                *momentum = walker.velocity;
-                *grounded = walker.grounded;
-                walker.velocity
+                let travel = velocity.length().max(*speed) * dt;
+                let steps = (dt / MAX_STEP)
+                    .ceil()
+                    .max(travel / (BODY.radius * 0.5))
+                    .clamp(1.0, 256.0) as u32;
+                let step = dt / steps as f32;
+                let wish = horizon(camera.rot) * dir.with_y(0.0).normalize_or_zero() * *speed;
+                let jumped = jumped && *grounded;
+
+                *grounded = false;
+                for i in 0..steps {
+                    velocity.x = wish.x;
+                    velocity.y = wish.y;
+                    if i == 0 && jumped {
+                        velocity.z = *jump;
+                    }
+                    velocity.z -= *gravity * step;
+                    camera.translation += *velocity * step;
+                    *grounded |= world.resolve(&mut camera.translation, velocity, BODY);
+                }
+
+                *velocity
             }
         }
     }

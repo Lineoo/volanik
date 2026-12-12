@@ -526,7 +526,7 @@ impl OverlayFrame<'_> {
                             speed,
                             gravity,
                             jump,
-                            momentum,
+                            velocity,
                             grounded,
                             ..
                         } => {
@@ -557,7 +557,7 @@ impl OverlayFrame<'_> {
                             );
                             ui.end_row();
                             ui.label("当前速度");
-                            ui.monospace(format!("{:.0} m/s", momentum.length()));
+                            ui.monospace(format!("{:.0} m/s", velocity.length()));
                             ui.end_row();
                             ui.label("落地");
                             ui.monospace(if *grounded { "是" } else { "否" });
