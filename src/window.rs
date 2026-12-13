@@ -171,7 +171,7 @@ impl ApplicationHandler for MainEventLoop {
                 window.main.prepare();
                 window.main.draw();
                 window.main.play();
-                if !window.main.remote.is_active() {
+                if !window.main.remote.is_active() || window.main.render.has_requests() {
                     window.inner.request_redraw();
                 }
             }

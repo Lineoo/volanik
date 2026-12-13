@@ -219,26 +219,13 @@ impl Volanik {
     }
 
     fn draw(&mut self) {
-        let Self {
-            render,
-            overlay,
-            remote,
-            cloud,
-            skybox,
-            building,
-            terrain,
-            world,
-            ..
-        } = self;
-
-        render.render(remote, overlay, |frame| {
-            {
-                let mut rpass = frame.scene();
-                skybox.draw(&mut rpass, world);
-                building.draw(&mut rpass, world);
-                terrain.draw(&mut rpass);
-            }
-            cloud.draw(frame, world);
+        self.render.render(&mut self.overlay, |frame| {
+            let mut rpass = frame.scene();
+            self.skybox.draw(&mut rpass, &self.world);
+            self.building.draw(&mut rpass, &self.world);
+            self.terrain.draw(&mut rpass);
+            drop(rpass);
+            self.cloud.draw(frame, &self.world);
         });
     }
 }

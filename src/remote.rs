@@ -12,7 +12,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender},
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -30,7 +30,7 @@ use axum::{
 use serde_json::{Value, json};
 use winit::event_loop::EventLoopProxy;
 
-use crate::{Volanik, VolanikState};
+use crate::{Volanik, VolanikState, render::ExportRequest};
 
 const DEFAULT_ADDR: &str = "127.0.0.1:27182";
 
@@ -43,13 +43,11 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 pub struct Remote {
     shared: Arc<Shared>,
     rx: tokio::sync::mpsc::Receiver<Messenger>,
-    export_rx: Receiver<ExportRequest>,
 }
 
 struct Shared {
     active: AtomicBool,
     tx: tokio::sync::mpsc::Sender<Messenger>,
-    export_tx: Sender<ExportRequest>,
     proxy: Option<EventLoopProxy>,
     started: Instant,
 }
@@ -58,11 +56,9 @@ impl Remote {
     /// Bind the HTTP server and start accepting connections.
     pub fn start(proxy: EventLoopProxy) -> std::io::Result<Self> {
         let (tx, rx) = tokio::sync::mpsc::channel(16);
-        let (export_tx, export_rx) = mpsc::channel();
         let shared = Arc::new(Shared {
             active: AtomicBool::new(false),
             tx,
-            export_tx,
             proxy: Some(proxy),
             started: Instant::now(),
         });
@@ -72,45 +68,25 @@ impl Remote {
             .name("volanik-remote".to_owned())
             .spawn(move || serve(server))?;
 
-        Ok(Self {
-            shared,
-            rx,
-            export_rx,
-        })
+        Ok(Self { shared, rx })
     }
 
     /// A handle with no server attached, used when binding fails.
     pub fn disabled() -> Self {
         let (tx, rx) = tokio::sync::mpsc::channel(16);
-        let (export_tx, export_rx) = mpsc::channel();
         Self {
             shared: Arc::new(Shared {
                 active: AtomicBool::new(false),
                 tx,
-                export_tx,
                 proxy: None,
                 started: Instant::now(),
             }),
             rx,
-            export_rx,
         }
     }
 
     pub fn take(&mut self) -> Vec<Messenger> {
         self.rx.try_recv().into_iter().collect::<Vec<_>>()
-    }
-
-    /// Take all queued frame-export requests, rejecting ones that waited too long.
-    pub fn take_export_requests(&self) -> Vec<ExportRequest> {
-        let mut out = Vec::new();
-        while let Ok(request) = self.export_rx.try_recv() {
-            if request.created.elapsed() > EXPORT_REPLY_TIMEOUT {
-                request.fail("request expired before a frame could be exported");
-            } else {
-                out.push(request);
-            }
-        }
-        out
     }
 
     pub fn is_active(&self) -> bool {
@@ -133,14 +109,6 @@ impl Shared {
         self.tx
             .send(msg)
             .await
-            .map_err(|_| "remote control is shutting down".to_owned())?;
-        self.wake();
-        Ok(())
-    }
-
-    fn enqueue_export(&self, request: ExportRequest) -> Result<(), String> {
-        self.export_tx
-            .send(request)
             .map_err(|_| "remote control is shutting down".to_owned())?;
         self.wake();
         Ok(())
@@ -257,7 +225,7 @@ async fn gate(State(shared): State<Arc<Shared>>, request: Request, next: Next) -
         return error_response(
             StatusCode::FORBIDDEN,
             "inactive",
-            "remote control is not activated; call GET /health once first",
+            "remote control is not activated; call GET /help once first",
         );
     }
     next.run(request).await
@@ -282,22 +250,38 @@ async fn help(State(shared): State<Arc<Shared>>) -> Response {
             "active": shared.is_active(),
             "uptime": shared.uptime().as_secs_f64(),
             "endpoints": {
-                "GET /help": "show this message and activate remote control",
-                "GET /state": "return the current world state",
-                "PUT /state": "replace the world state with the posted JSON",
-                "GET /overlay": "return whether the debug overlay is visible",
-                "PUT /overlay": "show or hide the debug overlay: {visible}",
-                "POST /export": "render the current frame to a PNG: {path}",
-                "POST /reload": "reload and rebuild all shaders (debug only)"
-            },
-            "examples": [
-                "curl http://127.0.0.1:27182/health",
-                "curl http://127.0.0.1:27182/state",
-                "curl -X PUT http://127.0.0.1:27182/state -d @state.json",
-                "curl -X PUT http://127.0.0.1:27182/overlay -d '{\"visible\":false}'",
-                "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/headless/volanik.png\"}'",
-                "curl -X POST http://127.0.0.1:27182/reload"
-            ]
+                "GET /help": {
+                    "desc": "show this message and activate remote control"
+                },
+                "GET /state": {
+                    "desc": "return the current world state"
+                },
+                "PUT /state": {
+                    "desc": "replace the world state with the posted JSON",
+                    "body": "in same structure with json from \"GET /state\"",
+                    "example": "curl -X PUT http://127.0.0.1:27182/state -d @state.json"
+                },
+                "GET /overlay": {
+                    "desc": "return whether the debug overlay is visible"
+                },
+                "PUT /overlay": {
+                    "desc": "show or hide the debug overlay",
+                    "body": "{visible:bool}",
+                    "example": "curl -X PUT http://127.0.0.1:27182/overlay -d '{\"visible\":false}'"
+                },
+                "POST /export": {
+                    "desc": "render the current frame and export to a PNG",
+                    "body": "{path:str,frame:int?=0}",
+                    "example": [
+                        "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/headless/volanik.png\"}'",
+                        "curl -X POST http://127.0.0.1:27182/export -d '{\"path\":\"target/clouds/taa_result.png\",\"frame\":60}'",
+                    ]
+                },
+                "POST /reload": {
+                    "desc": "reload and rebuild all shaders (debug only)",
+                    "example": "curl -X POST http://127.0.0.1:27182/reload"
+                }
+            }
         }),
     )
 }
@@ -308,11 +292,23 @@ async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
         Err(message) => return error_response(StatusCode::BAD_REQUEST, "invalid_json", message),
     };
 
-    let Some(raw_path) = body
-        .get("path")
-        .or_else(|| body.get("file"))
-        .and_then(Value::as_str)
-    else {
+    let Some(frame) = body.get("frame").unwrap_or(&Value::from(0)).as_i64() else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "mismatched_type",
+            "\"frame\" needs to be an integer",
+        );
+    };
+
+    if frame > 1800 || frame < 0  {
+        return error_response(
+            StatusCode::BAD_GATEWAY,
+            "frame_limit",
+            "\"frame\" needs to be less than 1800 and greater than 0",
+        );
+    }
+
+    let Some(raw_path) = body.get("path").and_then(Value::as_str) else {
         return error_response(
             StatusCode::BAD_REQUEST,
             "missing_path",
@@ -331,16 +327,27 @@ async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
     let (tx, rx) = mpsc::channel();
     let request = ExportRequest {
         path,
-        created: Instant::now(),
+        frame,
         reply: tx,
     };
 
-    if let Err(message) = shared.enqueue_export(request) {
-        return error_response(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message);
+    let queue_response = dispatch(shared, |volanik| {
+        volanik.render.request(request);
+        json_response(
+            StatusCode::ACCEPTED,
+            json!({
+                "ok": true,
+            }),
+        )
+    })
+    .await;
+
+    if queue_response.status() != StatusCode::ACCEPTED {
+        return queue_response;
     }
 
     match tokio::task::spawn_blocking(move || rx.recv_timeout(EXPORT_REPLY_TIMEOUT)).await {
-        Ok(Ok(Ok(reply))) => json_response(
+        Ok(Ok(reply)) => json_response(
             StatusCode::OK,
             json!({
                 "ok": true,
@@ -350,9 +357,6 @@ async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
                 "height": reply.height,
             }),
         ),
-        Ok(Ok(Err(message))) => {
-            error_response(StatusCode::INTERNAL_SERVER_ERROR, "export_failed", message)
-        }
         Ok(Err(mpsc::RecvTimeoutError::Timeout)) => error_response(
             StatusCode::GATEWAY_TIMEOUT,
             "timeout",
@@ -371,33 +375,6 @@ async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
             "internal_error",
             format!("request handler panicked: {error}"),
         ),
-    }
-}
-
-/// A queued frame-export request.
-pub struct ExportRequest {
-    pub path: PathBuf,
-    created: Instant,
-    reply: Sender<Result<ExportReply, String>>,
-}
-
-struct ExportReply {
-    path: PathBuf,
-    width: u32,
-    height: u32,
-}
-
-impl ExportRequest {
-    pub fn succeed(self, width: u32, height: u32) {
-        let _ = self.reply.send(Ok(ExportReply {
-            path: self.path,
-            width,
-            height,
-        }));
-    }
-
-    pub fn fail(self, message: impl Into<String>) {
-        let _ = self.reply.send(Err(message.into()));
     }
 }
 

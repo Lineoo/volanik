@@ -1,9 +1,12 @@
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+};
 
 use wgpu::*;
 use winit::dpi::PhysicalSize;
 
-use crate::{overlay::Overlay, remote::Remote};
+use crate::overlay::Overlay;
 
 const MSAA_SAMPLE_COUNT: u32 = 1;
 
@@ -21,6 +24,7 @@ pub struct Render {
     queue: Queue,
 
     clear_color: Color,
+    requests: Vec<ExportRequest>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,13 +37,35 @@ pub struct RenderKit<'r> {
     pub scale: f64,
 }
 
-pub struct RenderFrame<'a> {
-    device: &'a Device,
-    encoder: &'a mut CommandEncoder,
-    surface: &'a TextureView,
-    depth: &'a TextureView,
-    msaa: Option<&'a TextureView>,
-    clear_color: Color,
+pub struct ExportRequest {
+    pub path: PathBuf,
+    pub frame: i64,
+    pub reply: mpsc::Sender<ExportReply>,
+}
+
+pub struct ExportReply {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub struct RenderFrame<'r> {
+    pub device: &'r Device,
+    pub encoder: &'r mut CommandEncoder,
+    pub surface: &'r TextureView,
+    pub depth: &'r TextureView,
+    pub msaa: Option<&'r TextureView>,
+    pub clear_color: Color,
+}
+
+impl ExportRequest {
+    pub fn succeed(self, width: u32, height: u32) {
+        let _ = self.reply.send(ExportReply {
+            path: self.path,
+            width,
+            height,
+        });
+    }
 }
 
 impl<'a> RenderFrame<'a> {
@@ -55,22 +81,6 @@ impl<'a> RenderFrame<'a> {
         } else {
             plain_rpass(self.clear_color, self.surface, self.depth, self.encoder)
         }
-    }
-
-    pub fn encoder(&mut self) -> &mut CommandEncoder {
-        self.encoder
-    }
-
-    pub fn device(&self) -> &'a Device {
-        self.device
-    }
-
-    pub fn surface(&self) -> &'a TextureView {
-        self.surface
-    }
-
-    pub fn depth(&self) -> &'a TextureView {
-        self.depth
     }
 }
 
@@ -141,6 +151,7 @@ impl Render {
             device,
             queue,
             clear_color: Color::WHITE,
+            requests: Vec::new(),
         }
     }
 
@@ -187,12 +198,15 @@ impl Render {
         }
     }
 
-    pub fn render(
-        &self,
-        remote: &Remote,
-        overlay: &mut Overlay,
-        f: impl FnOnce(&mut RenderFrame<'_>),
-    ) {
+    pub fn request(&mut self, request: ExportRequest) {
+        self.requests.push(request);
+    }
+
+    pub fn has_requests(&self) -> bool {
+        !self.requests.is_empty()
+    }
+
+    pub fn render(&mut self, overlay: &mut Overlay, f: impl FnOnce(&mut RenderFrame<'_>)) {
         let surface = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => Ok(surface_texture),
             CurrentSurfaceTexture::Suboptimal(surface_texture) => Ok(surface_texture),
@@ -262,14 +276,17 @@ impl Render {
             overlay.finish();
         }
 
-        let exports = remote.take_export_requests();
         if let Some(buffer) = &self.export
-            && !exports.is_empty()
+            && !self.requests.is_empty()
         {
             export(buffer, &self.config, &surface.texture, &mut encoder);
             self.queue.submit([encoder.finish()]);
             self.queue.present(surface);
-            for request in exports {
+            let requests = self.requests.extract_if(.., |req| {
+                req.frame = req.frame.saturating_sub(1);
+                req.frame <= 0
+            });
+            for request in requests {
                 save(buffer, &self.config, &self.device, &request.path);
                 request.succeed(self.config.width, self.config.height);
             }

@@ -306,12 +306,11 @@ impl Cloud {
         let Some(targets) = &self.targets else {
             return;
         };
-        let device = frame.device();
-        let surface = frame.surface();
-        let depth = frame.depth();
+        let device = frame.device;
+        let surface = frame.surface;
+        let depth = frame.depth;
         let read = self.parity;
         let write = self.parity ^ 1;
-        let encoder = frame.encoder();
         let color = Some(RenderPassColorAttachment {
             view: &targets.current,
             resolve_target: None,
@@ -332,7 +331,7 @@ impl Cloud {
         });
 
         {
-            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+            let mut rpass = frame.encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("cloud"),
                 color_attachments: &[color, dist],
                 ..Default::default()
@@ -344,7 +343,7 @@ impl Cloud {
         }
 
         {
-            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+            let mut rpass = frame.encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("cloud_taa"),
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &targets.history[write],
@@ -381,7 +380,7 @@ impl Cloud {
             ],
         });
 
-        let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+        let mut rpass = frame.encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("cloud_composite"),
             color_attachments: &[Some(RenderPassColorAttachment {
                 view: surface,
