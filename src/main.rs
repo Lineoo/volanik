@@ -146,22 +146,28 @@ impl Volanik {
         );
 
         let mut reload_requested = false;
-        self.overlay.frame(&self.render, |frame| {
-            frame.header(&self.time, &self.remote, &self.render, &self.input);
-            frame.camera(&mut self.state.camera);
-            frame.control(&mut self.state.control);
-            frame.cycle(&mut self.state.cycle);
-            frame.skybox(&mut self.state.skybox_uniform);
-            frame.clouds(&mut self.state.clouds_uniform);
-            frame.terrain(&mut self.state.terrain_settings, &self.terrain);
-            frame.wind(&mut self.state.wind_settings);
-            frame.building(&mut self.state.building_settings);
-            frame.sound(&mut self.state.sound_settings, &self.sound);
-            frame.bar(
-                || self.state = VolanikState::default(),
-                || reload_requested = true,
-            );
-        });
+        let mut hide_requested = false;
+        self.overlay
+            .frame(&self.render, &self.time, &self.remote, |frame| {
+                frame.camera(&mut self.state.camera);
+                frame.control(&mut self.state.control, &self.input);
+                frame.cycle(&mut self.state.cycle);
+                frame.skybox(&mut self.state.skybox_uniform);
+                frame.clouds(&mut self.state.clouds_uniform);
+                frame.terrain(&mut self.state.terrain_settings, &self.terrain);
+                frame.wind(&mut self.state.wind_settings);
+                frame.building(&mut self.state.building_settings);
+                frame.sound(&mut self.state.sound_settings, &self.sound);
+                frame.bar(
+                    || hide_requested = true,
+                    || self.state = VolanikState::default(),
+                    || reload_requested = true,
+                );
+            });
+
+        if hide_requested {
+            self.overlay.set_visible(false);
+        }
 
         if reload_requested {
             self.reload();

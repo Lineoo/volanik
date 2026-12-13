@@ -291,7 +291,13 @@ impl Overlay {
         }
     }
 
-    pub fn frame(&mut self, render: &Render, mut f: impl FnMut(&mut OverlayFrame)) {
+    pub fn frame(
+        &mut self,
+        render: &Render,
+        time: &Time,
+        remote: &Remote,
+        mut f: impl FnMut(&mut OverlayFrame),
+    ) {
         let kit = render.kit();
         let size = [kit.size.width.max(1), kit.size.height.max(1)];
         let native_ppp = self.native_pixels_per_point;
@@ -319,21 +325,45 @@ impl Overlay {
         }
 
         let input = std::mem::take(&mut self.raw_input);
-        let mut open = self.visible;
 
         let output = self.context.run_ui(input, move |ui| {
             Window::new("Volanik")
-                .open(&mut open)
-                .default_pos([12.0, 12.0])
-                .default_size([340.0, 640.0])
-                .resizable(true)
-                .vscroll(true)
+                .default_height(500.0)
+                .collapsible(false)
                 .show(ui.ctx(), |ui| {
-                    f(&mut OverlayFrame { ui });
+                    ui.horizontal(|ui| {
+                        let fps_color = if time.fps_avg() >= 55.0 {
+                            Color32::from_rgb(120, 220, 150)
+                        } else if time.fps_avg() >= 30.0 {
+                            Color32::from_rgb(235, 200, 110)
+                        } else {
+                            Color32::from_rgb(235, 120, 120)
+                        };
+                        ui.label(
+                            RichText::new(format!("{:>4.0} FPS", time.fps_avg()))
+                                .monospace()
+                                .color(fps_color),
+                        );
+                        ui.separator();
+                        ui.label(RichText::new(format!("{:.2} ms", time.ms_avg())).monospace());
+                        if remote.is_active() {
+                            ui.label(RichText::new("远程控制参与").small().weak());
+                        }
+                    });
+                    let kit = render.kit();
+                    ui.label(
+                        RichText::new(format!(
+                            "{} × {} - {:.2} px/pt",
+                            kit.size.width, kit.size.height, kit.scale
+                        ))
+                        .small()
+                        .weak(),
+                    );
+                    ScrollArea::vertical()
+                        .auto_shrink(Vec2b::FALSE)
+                        .show(ui, |ui| f(&mut OverlayFrame { ui }));
                 });
         });
-
-        self.visible = open;
 
         let FullOutput {
             textures_delta,
@@ -369,42 +399,6 @@ pub struct OverlayFrame<'frame> {
 }
 
 impl OverlayFrame<'_> {
-    pub fn header(&mut self, time: &Time, remote: &Remote, render: &Render, input: &Input) {
-        self.ui.horizontal(|ui| {
-            let fps_color = if time.fps_avg() >= 55.0 {
-                Color32::from_rgb(120, 220, 150)
-            } else if time.fps_avg() >= 30.0 {
-                Color32::from_rgb(235, 200, 110)
-            } else {
-                Color32::from_rgb(235, 120, 120)
-            };
-            ui.label(
-                RichText::new(format!("{:>4.0} FPS", time.fps_avg()))
-                    .monospace()
-                    .color(fps_color),
-            );
-            ui.separator();
-            ui.label(RichText::new(format!("{:.2} ms", time.ms_avg())).monospace());
-            if remote.is_active() {
-                ui.label(RichText::new("远程控制参与").small().weak());
-            }
-        });
-        let kit = render.kit();
-        self.ui.label(
-            RichText::new(format!(
-                "{} × {} · {:.2} px/pt",
-                kit.size.width, kit.size.height, kit.scale
-            ))
-            .small()
-            .weak(),
-        );
-        let status = match &input.pad {
-            Some((name, power)) => format!("手柄 {name} - {}", power_text(*power)),
-            None => "手柄未连接".to_owned(),
-        };
-        self.ui.label(RichText::new(status).small().weak());
-    }
-
     pub fn camera(&mut self, camera: &mut Camera) {
         self.ui.separator();
         CollapsingHeader::new("相机").show(self.ui, |ui| {
@@ -469,7 +463,7 @@ impl OverlayFrame<'_> {
         });
     }
 
-    pub fn control(&mut self, control: &mut Control) {
+    pub fn control(&mut self, control: &mut Control, input: &Input) {
         self.ui.separator();
         CollapsingHeader::new("操控").show(self.ui, |ui| {
             Grid::new("control")
@@ -583,6 +577,11 @@ impl OverlayFrame<'_> {
                     ui.label("摇杆死区");
                     ui.add(Slider::new(&mut control.stick_deadzone, 0.0..=0.4));
                     ui.end_row();
+                    let status = match &input.pad {
+                        Some((name, power)) => format!("手柄 {name} - {}", power_text(*power)),
+                        None => "手柄未连接".to_owned(),
+                    };
+                    ui.label(RichText::new(status).small().weak());
                 });
         });
     }
@@ -801,11 +800,11 @@ impl OverlayFrame<'_> {
         });
     }
 
-    pub fn bar(&mut self, reset: impl FnOnce(), reload: impl FnOnce()) {
+    pub fn bar(&mut self, hide: impl FnOnce(), reset: impl FnOnce(), reload: impl FnOnce()) {
         self.ui.separator();
         self.ui.horizontal(|ui| {
             if ui.button("隐藏 (F1)").clicked() {
-                ui.close_kind(UiKind::Window);
+                hide();
             }
             if ui.button("重置 (F4)").clicked() {
                 reset();
@@ -869,11 +868,7 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
             ui.end_row();
 
             ui.label("TAA");
-            ui.add(
-                DragValue::new(&mut clouds.taa)
-                    .speed(0.01)
-                    .range(0.0..=1.0),
-            );
+            ui.add(DragValue::new(&mut clouds.taa).speed(0.01).range(0.0..=1.0));
             ui.end_row();
 
             ui.label("密度");
