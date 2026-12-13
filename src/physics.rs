@@ -1,18 +1,11 @@
-//! Static broad-phase BVH and vertical capsule resolution.
+//! Static broad-phase BVH and vertical capsule sweeps.
 //!
 //! The collision shapes themselves live in [`crate::math::shape`].
 
 use glam::Vec3;
+use smallvec::SmallVec;
 
 use crate::math::shape::{Bounds, Capsule, Obb};
-
-/// Surfaces touched while resolving a capsule.
-#[derive(Default)]
-pub struct Contacts {
-    pub grounded: bool,
-    /// Normal of the most opposed non-floor surface, pointing away from it.
-    pub wall: Option<Vec3>,
-}
 
 enum Node {
     Leaf {
@@ -36,18 +29,33 @@ impl Node {
 
 /// Static collision scene. The broad phase is a bounding volume hierarchy over
 /// shape AABBs and only rebuilds when the shape set changes.
-pub struct World {
-    pub ground: f32,
+pub struct Physics {
     shapes: Vec<Obb>,
     bounds: Vec<Bounds>,
     order: Vec<u32>,
     nodes: Vec<Node>,
 }
 
-impl World {
-    pub fn new(ground: f32, shapes: impl IntoIterator<Item = Obb>) -> Self {
+/// Capsule movement through the static scene.
+pub struct Motion {
+    /// Displacement the capsule can actually make after sliding along the
+    /// surfaces it touches.
+    pub translation: Vec3,
+    /// Contact normals pointing away from each touched surface.
+    pub normals: SmallVec<[Vec3; 4]>,
+}
+
+impl Motion {
+    fn touch(&mut self, normal: Vec3) {
+        if !self.normals.iter().any(|&known| known.dot(normal) > 0.99) {
+            self.normals.push(normal);
+        }
+    }
+}
+
+impl Physics {
+    pub fn new(shapes: impl IntoIterator<Item = Obb>) -> Self {
         let mut world = Self {
-            ground,
             shapes: shapes.into_iter().collect(),
             bounds: Vec::new(),
             order: Vec::new(),
@@ -66,38 +74,30 @@ impl World {
         self.rebuild();
     }
 
-    /// Resolves a capsule out of the world and cancels velocity into the
-    /// surfaces it touches. `eye` is the top sphere center.
-    pub fn resolve(&self, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule) -> Contacts {
-        let mut contacts = Contacts::default();
-        let mut wall: Option<(Vec3, f32)> = None;
-        for _ in 0..4 {
-            let bounds = body.bounds(*eye);
-            let mut hit = false;
+    /// Sweeps a capsule by `delta` in short substeps and reports the
+    /// displacement that stays clear of the world, together with the contacts
+    /// along the way. The capsule slides along every surface it touches.
+    pub fn sweep(&self, mut body: Capsule, delta: Vec3) -> Motion {
+        let start = body.center;
+        let steps = (delta.length() / (body.radius * 0.5))
+            .ceil()
+            .clamp(1.0, 256.0) as u32;
+        let step = delta / steps as f32;
+        let mut motion = Motion {
+            translation: Vec3::ZERO,
+            normals: SmallVec::new(),
+        };
+        for _ in 0..steps {
+            body.center += step;
+            let bounds = body.bounds();
             self.query(bounds, &mut |index| {
-                let shape = &self.shapes[index];
-                if let Some((normal, into)) = resolve_shape(shape, eye, velocity, body) {
-                    hit = true;
-                    if normal.z > 0.5 {
-                        contacts.grounded = true;
-                    } else if normal.z.abs() < 0.5 && wall.is_none_or(|(_, best)| into < best) {
-                        wall = Some((normal, into));
-                    }
+                if let Some(normal) = resolve_shape(&self.shapes[index], &mut body) {
+                    motion.touch(normal);
                 }
             });
-            if !hit {
-                break;
-            }
         }
-        contacts.wall = wall.map(|(normal, _)| normal);
-        if eye.z - body.eye_height <= self.ground {
-            eye.z = self.ground + body.eye_height;
-            if velocity.z < 0.0 {
-                velocity.z = 0.0;
-            }
-            contacts.grounded = true;
-        }
-        contacts
+        motion.translation = body.center - start;
+        motion
     }
 
     fn rebuild(&mut self) {
@@ -198,16 +198,10 @@ fn build(bounds: &[Bounds], order: &mut [u32], nodes: &mut Vec<Node>, offset: u3
     node
 }
 
-fn resolve_shape(
-    shape: &Obb,
-    eye: &mut Vec3,
-    velocity: &mut Vec3,
-    body: Capsule,
-) -> Option<(Vec3, f32)> {
-    let torso = *eye - Vec3::Z * (body.eye_height - body.radius);
+fn resolve_shape(shape: &Obb, body: &mut Capsule) -> Option<Vec3> {
     let to_local = shape.rotation.conjugate();
-    let a = to_local * (torso - shape.center);
-    let b = to_local * (*eye - shape.center);
+    let a = to_local * (body.center - Vec3::Z * body.half - shape.center);
+    let b = to_local * (body.center + Vec3::Z * body.half - shape.center);
     let (point, box_point) = segment_box(a, b, shape.half);
     let offset = point - box_point;
     let distance = offset.length();
@@ -224,12 +218,8 @@ fn resolve_shape(
         }
     };
 
-    *eye += normal * (body.radius - signed_distance);
-    let into = velocity.dot(normal);
-    if into < 0.0 {
-        *velocity -= normal * into;
-    }
-    Some((normal, into))
+    body.center += normal * (body.radius - signed_distance);
+    Some(normal)
 }
 
 fn segment_box(a: Vec3, b: Vec3, half: Vec3) -> (Vec3, Vec3) {
@@ -271,9 +261,17 @@ mod tests {
     use glam::Quat;
 
     const BODY: Capsule = Capsule {
-        eye_height: 1.7,
         radius: 0.35,
+        half: 0.675,
+        center: Vec3::ZERO,
     };
+
+    fn body(x: f32, y: f32) -> Capsule {
+        Capsule {
+            center: Vec3::new(x, y, BODY.half + BODY.radius),
+            ..BODY
+        }
+    }
 
     fn pillar() -> Obb {
         Obb {
@@ -284,24 +282,20 @@ mod tests {
     }
 
     #[test]
-    fn ground_contact_has_no_wall() {
-        let world = World::new(0.0, []);
-        let mut eye = Vec3::new(0.0, 0.0, BODY.eye_height);
-        let mut velocity = Vec3::ZERO;
-        let contacts = world.resolve(&mut eye, &mut velocity, BODY);
-        assert!(contacts.grounded);
-        assert!(contacts.wall.is_none());
+    fn ground_contact_reports_up_normal() {
+        let world = Physics::new( []);
+        let motion = world.sweep(body(0.0, 0.0), Vec3::ZERO);
+        assert!(motion.normals.iter().any(|&normal| normal.z > 0.99));
+        assert_eq!(motion.translation, Vec3::ZERO);
     }
 
     #[test]
-    fn side_contact_reports_wall_normal() {
-        let world = World::new(0.0, [pillar()]);
-        let mut eye = Vec3::new(0.84, 0.0, BODY.eye_height);
-        let mut velocity = Vec3::new(-1.0, 0.0, 0.0);
-        let contacts = world.resolve(&mut eye, &mut velocity, BODY);
-        let wall = contacts.wall.unwrap();
-        assert!(wall.x > 0.99);
-        assert!(velocity.x >= 0.0);
+    fn side_contact_blocks_the_normal_and_slides() {
+        let world = Physics::new( [pillar()]);
+        let motion = world.sweep(body(1.0, 0.0), Vec3::new(-0.2, 0.3, 0.0));
+        assert!(motion.normals.iter().any(|&normal| normal.x > 0.99));
+        assert!(motion.translation.x > -0.2);
+        assert!((motion.translation.y - 0.3).abs() < 1e-4);
     }
 
     #[test]
@@ -316,11 +310,14 @@ mod tests {
                 }
             })
             .collect();
-        let world = World::new(0.0, shapes);
+        let world = Physics::new(shapes);
         for i in 0..32 {
             let angle = i as f32 * 0.7;
-            let eye = Vec3::new(angle.cos() * 8.0, angle.sin() * 8.0, 1.5);
-            let bounds = BODY.bounds(eye);
+            let bounds = Capsule {
+                center: Vec3::new(angle.cos() * 8.0, angle.sin() * 8.0, 1.5),
+                ..BODY
+            }
+            .bounds();
             let mut found = Vec::new();
             world.query(bounds, &mut |index| found.push(index));
             let mut expected: Vec<usize> = (0..world.shapes.len())
@@ -334,10 +331,9 @@ mod tests {
 
     #[test]
     fn set_shapes_rebuilds_the_broad_phase() {
-        let mut world = World::new(0.0, []);
+        let mut world = Physics::new( []);
         world.shapes(&[pillar()]);
-        let mut eye = Vec3::new(0.84, 0.0, BODY.eye_height);
-        let mut velocity = Vec3::new(-1.0, 0.0, 0.0);
-        assert!(world.resolve(&mut eye, &mut velocity, BODY).wall.is_some());
+        let motion = world.sweep(body(1.0, 0.0), Vec3::new(-0.2, 0.0, 0.0));
+        assert!(motion.normals.iter().any(|&normal| normal.x > 0.99));
     }
 }

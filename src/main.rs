@@ -9,6 +9,7 @@ use crate::{
     hud::{Hud, HudSettings},
     music::Music,
     overlay::Overlay,
+    physics::Physics,
     remote::Remote,
     render::Render,
     skybox::{Skybox, SkyboxUniform},
@@ -67,7 +68,7 @@ struct Volanik {
     cloud: Cloud,
     building: Building,
     terrain: Terrain,
-    physics: physics::World,
+    physics: Physics,
     hud: Hud,
     sound: Sound,
     wind: Wind,
@@ -102,7 +103,7 @@ impl Volanik {
         let skybox = Skybox::new(render_kit, &world_layout);
         let cloud = Cloud::new(render_kit, &world_layout);
         let building = Building::new(render_kit, &world_layout);
-        let physics = physics::World::new(0.0, []);
+        let physics = Physics::new([]);
         let terrain = Terrain::new(render_kit);
         let hud = Hud::new(render_kit, &world_layout);
         let world = World::new(render_kit.device, &world_layout);

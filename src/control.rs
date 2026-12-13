@@ -14,19 +14,14 @@ const LIFT_ZERO: f32 = 0.4;
 const LIFT_SLOPE: f32 = 4.0;
 const LIFT_LIMIT: f32 = 1.5;
 const INDUCED_DRAG: f32 = 0.1;
-const MAX_STEP: f32 = 0.02;
 const WALL_RUN_TIME: f32 = 1.5;
 const WALL_RUN_GRAVITY: f32 = 0.25;
 const WALL_SLIDE: f32 = 1.0;
 const WALL_STICK: f32 = 0.5;
-const BODY: Capsule = Capsule {
-    eye_height: 1.7,
-    radius: 0.35,
-};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Control {
-    pub camera_hold_speed: f32,
+    pub camera_level_speed: f32,
     pub roll_speed: f32,
     pub scroll_sensitivity: f32,
     pub mouse_sensitivity: f32,
@@ -119,7 +114,7 @@ impl Default for Walking {
 impl Default for Control {
     fn default() -> Self {
         Self {
-            camera_hold_speed: 0.01,
+            camera_level_speed: 0.05,
             roll_speed: 0.01,
             scroll_sensitivity: 0.001,
             mouse_sensitivity: 0.001,
@@ -167,7 +162,7 @@ impl Control {
         camera: &mut Camera,
         input: &Input,
         dt: Duration,
-        world: &physics::World,
+        world: &physics::Physics,
     ) -> Vec3 {
         let scalar = |x: bool| if x { 1f32 } else { 0f32 };
         let dir = Vec3::new(
@@ -190,7 +185,7 @@ impl Control {
             ControlMode::Floating => {
                 let speed = self.floating.speed;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
-                camera.rot = keep_level(camera.rot, self.camera_hold_speed);
+                camera.rot = keep_level(camera.rot, self.camera_level_speed);
 
                 let vel = horizon(camera.rot) * dir * speed;
                 camera.translation += vel * dt;
@@ -247,73 +242,74 @@ impl Control {
                     wall_jump_normal,
                 } = &mut self.walking;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
-                camera.rot = keep_level(camera.rot, self.camera_hold_speed);
+                camera.rot = keep_level(camera.rot, self.camera_level_speed);
 
                 let jump_pressed = input.space || input.pad_jump;
                 let jumped = jump_pressed && !*jump_held;
                 *jump_held = jump_pressed;
 
-                let travel = velocity.length().max(*speed) * dt;
-                let steps = (dt / MAX_STEP)
-                    .ceil()
-                    .max(travel / (BODY.radius * 0.5))
-                    .clamp(1.0, 256.0) as u32;
-                let step = dt / steps as f32;
-                let wish_dir = dir.with_y(0.0);
-                let wish = horizon(camera.rot)
-                    * wish_dir.normalize_or_zero()
-                    * (*speed * wish_dir.length().min(1.0));
+                let wish_dir = dir.with_y(0.0).normalize_or_zero();
+                let wish = horizon(camera.rot) * wish_dir * *speed;
                 let climb_intent = dir.y.clamp(0.0, 1.0);
 
                 let standing = *grounded;
-                let mut contact = None;
-                *grounded = false;
-                for i in 0..steps {
-                    let wall = contact.or(*wall).map(|n| n.with_z(0.0).normalize_or_zero());
-                    let normal = wall.unwrap_or(Vec3::ZERO);
-                    let pressing = wall.is_some_and(|n| wish.dot(n) < -0.05);
-                    let support = *grounded || (i == 0 && standing);
-                    let climbing = pressing && climb_intent > 0.0 && !support;
-                    let running = pressing && !climbing && !support && *wall_time > 0.0;
-                    let kick = i == 0 && jumped && !support && normal.length_squared() > 0.0;
+                let attached = (*wall).map(|n| n.with_z(0.0).normalize_or_zero());
+                let normal = attached.unwrap_or(Vec3::ZERO);
+                let pressing = wish.dot(normal) < -0.05;
+                let climbing = pressing && climb_intent > 0.0 && !standing;
+                let running = pressing && !climbing && !standing && *wall_time > 0.0;
+                let kick = jumped && !standing && normal.length_squared() > 0.0;
 
-                    if kick {
-                        velocity.x = normal.x * *wall_jump;
-                        velocity.y = normal.y * *wall_jump;
+                if kick {
+                    velocity.x = normal.x * *wall_jump;
+                    velocity.y = normal.y * *wall_jump;
+                    velocity.z = *jump;
+                    *wall_jumps = wall_jumps.wrapping_add(1);
+                    *wall_jump_normal = normal;
+                } else if climbing {
+                    let tangent = wish - normal * wish.dot(normal);
+                    velocity.x = tangent.x - normal.x * WALL_STICK;
+                    velocity.y = tangent.y - normal.y * WALL_STICK;
+                    velocity.z = *climb * climb_intent;
+                } else if running {
+                    let tangent = wish - normal * wish.dot(normal);
+                    velocity.x = tangent.x - normal.x * WALL_STICK;
+                    velocity.y = tangent.y - normal.y * WALL_STICK;
+                    velocity.z = (velocity.z - *gravity * dt * WALL_RUN_GRAVITY).max(-WALL_SLIDE);
+                    *wall_time = (*wall_time - dt).max(0.0);
+                } else {
+                    velocity.x = wish.x;
+                    velocity.y = wish.y;
+                    velocity.z -= *gravity * dt;
+                    if jumped && standing {
                         velocity.z = *jump;
-                        *wall_jumps = wall_jumps.wrapping_add(1);
-                        *wall_jump_normal = normal;
-                    } else if climbing {
-                        let tangent = wish - normal * wish.dot(normal);
-                        velocity.x = tangent.x - normal.x * WALL_STICK;
-                        velocity.y = tangent.y - normal.y * WALL_STICK;
-                        velocity.z = *climb * climb_intent;
-                    } else if running {
-                        let tangent = wish - normal * wish.dot(normal);
-                        velocity.x = tangent.x - normal.x * WALL_STICK;
-                        velocity.y = tangent.y - normal.y * WALL_STICK;
-                        velocity.z =
-                            (velocity.z - *gravity * step * WALL_RUN_GRAVITY).max(-WALL_SLIDE);
-                        *wall_time = (*wall_time - step).max(0.0);
-                    } else {
-                        velocity.x = wish.x;
-                        velocity.y = wish.y;
-                        velocity.z -= *gravity * step;
-                        if i == 0 && jumped && standing {
-                            velocity.z = *jump;
-                        }
                     }
-
-                    camera.translation += *velocity * step;
-                    let contacts = world.resolve(&mut camera.translation, velocity, BODY);
-                    *grounded |= contacts.grounded;
-                    contact = contacts.wall.or(contact);
                 }
+
+                let body = Capsule {
+                    center: camera.translation - Vec3::Z * 0.600,
+                    radius: 0.35,
+                    half: 0.675,
+                };
+                let motion = world.sweep(body, *velocity * dt);
+                camera.translation += motion.translation;
+                *grounded = false;
+                let mut contact = None;
+                for &normal in &motion.normals {
+                    *grounded |= normal.z > 0.5;
+                    let into = velocity.dot(normal);
+                    if normal.z.abs() < 0.5 && contact.is_none_or(|(_, best)| into < best) {
+                        contact = Some((normal, into));
+                    }
+                    if into < 0.0 {
+                        *velocity -= normal * into;
+                    }
+                }
+                *wall = contact.map(|(normal, _)| normal);
 
                 if *grounded {
                     *wall_time = WALL_RUN_TIME;
                 }
-                *wall = contact;
 
                 *velocity
             }

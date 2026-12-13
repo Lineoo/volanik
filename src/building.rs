@@ -34,13 +34,13 @@ impl Default for BuildingSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            count: 48,
+            count: 128,
             azimuth: 0.0,
             spread: TAU,
-            inner: 1_200.0,
-            outer: 4_200.0,
-            width: 260.0,
-            height: 2_400.0,
+            inner: 3_00.0,
+            outer: 1_000.0,
+            width: 60.0,
+            height: 1_000.0,
             randomness: 0.4,
             seed: 7.0,
         }

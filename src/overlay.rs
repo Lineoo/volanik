@@ -592,6 +592,9 @@ impl OverlayFrame<'_> {
                     ui.label("鼠标灵敏度");
                     ui.add(Slider::new(&mut control.mouse_sensitivity, 0.1e-3..=2.0e-3));
                     ui.end_row();
+                    ui.label("水平回正力度");
+                    ui.add(Slider::new(&mut control.camera_level_speed, 0.0..=1.0));
+                    ui.end_row();
                     ui.label("摇杆灵敏度");
                     ui.add(Slider::new(&mut control.stick_sensitivity, 0.5..=6.0).suffix(" rad/s"));
                     ui.end_row();

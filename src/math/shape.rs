@@ -11,7 +11,8 @@ pub struct Obb {
 
 #[derive(Clone, Copy)]
 pub struct Capsule {
-    pub eye_height: f32,
+    pub center: Vec3,
+    pub half: f32,
     pub radius: f32,
 }
 
@@ -28,10 +29,11 @@ impl Obb {
 }
 
 impl Capsule {
-    pub fn bounds(self, eye: Vec3) -> Bounds {
+    pub fn bounds(self) -> Bounds {
+        let extent = Vec3::new(self.radius, self.radius, self.half + self.radius);
         Bounds {
-            min: eye - Vec3::new(self.radius, self.radius, self.eye_height),
-            max: eye + Vec3::splat(self.radius),
+            min: self.center - extent,
+            max: self.center + extent,
         }
     }
 }
@@ -44,6 +46,6 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn overlaps(&self, rhs: Bounds) -> bool {
-        (self.min).cmple(rhs.min).all() && (self.max).cmpge(rhs.max).all()
+        (self.min).cmple(rhs.max).all() && (self.max).cmpge(rhs.min).all()
     }
 }
