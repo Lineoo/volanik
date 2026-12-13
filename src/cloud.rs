@@ -307,69 +307,83 @@ impl Cloud {
         }
     }
 
-    pub fn draw(&self, frame: &mut RenderFrame<'_>, world: &World) {
+    pub fn cloud_pass<'f>(&self, frame: &'f mut RenderFrame<'_>) -> Option<RenderPass<'f>> {
         if !self.enabled {
-            return;
+            return None;
         }
-        let Some(targets) = &self.targets else {
-            return;
-        };
-        let device = frame.device;
-        let surface = frame.surface;
-        let depth = frame.depth;
-        let read = self.parity;
-        let write = self.parity ^ 1;
-        let color = Some(RenderPassColorAttachment {
-            view: &targets.current,
-            resolve_target: None,
-            ops: Operations {
-                load: LoadOp::Clear(Color::BLACK),
-                store: StoreOp::Store,
-            },
-            depth_slice: None,
-        });
-        let dist = Some(RenderPassColorAttachment {
-            view: &targets.current_dist,
-            resolve_target: None,
-            ops: Operations {
-                load: LoadOp::Clear(Color::TRANSPARENT),
-                store: StoreOp::Store,
-            },
-            depth_slice: None,
-        });
-
-        {
-            let mut rpass = frame.encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("cloud"),
-                color_attachments: &[color, dist],
-                ..Default::default()
-            });
-            rpass.set_pipeline(&self.pipeline);
-            rpass.set_bind_group(0, &world.group, &[]);
-            rpass.set_bind_group(1, &self.runtime_cloud, &[]);
-            rpass.draw(0..3, 0..1);
-        }
-
-        {
-            let mut rpass = frame.encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("cloud_taa"),
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &targets.history[write],
+        let targets = self.targets.as_ref()?;
+        Some(frame.encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("cloud"),
+            color_attachments: &[
+                Some(RenderPassColorAttachment {
+                    view: &targets.current,
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
                         store: StoreOp::Store,
                     },
                     depth_slice: None,
-                })],
-                ..Default::default()
-            });
-            rpass.set_pipeline(&self.resolve);
-            rpass.set_bind_group(0, &targets.resolve_groups[read], &[]);
-            rpass.draw(0..3, 0..1);
-        }
+                }),
+                Some(RenderPassColorAttachment {
+                    view: &targets.current_dist,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::TRANSPARENT),
+                        store: StoreOp::Store,
+                    },
+                    depth_slice: None,
+                }),
+            ],
+            ..Default::default()
+        }))
+    }
 
-        let composite = device.create_bind_group(&BindGroupDescriptor {
+    pub fn draw_cloud(&self, rpass: &mut RenderPass<'_>, world: &World) {
+        rpass.set_pipeline(&self.pipeline);
+        rpass.set_bind_group(0, &world.group, &[]);
+        rpass.set_bind_group(1, &self.runtime_cloud, &[]);
+        rpass.draw(0..3, 0..1);
+    }
+
+    pub fn resolve_pass<'f>(&self, frame: &'f mut RenderFrame<'_>) -> Option<RenderPass<'f>> {
+        if !self.enabled {
+            return None;
+        }
+        let targets = self.targets.as_ref()?;
+        Some(frame.encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("cloud_taa"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &targets.history[self.parity ^ 1],
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(Color::BLACK),
+                    store: StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        }))
+    }
+
+    pub fn draw_resolve(&self, rpass: &mut RenderPass<'_>) {
+        let Some(targets) = &self.targets else {
+            return;
+        };
+        rpass.set_pipeline(&self.resolve);
+        rpass.set_bind_group(0, &targets.resolve_groups[self.parity], &[]);
+        rpass.draw(0..3, 0..1);
+    }
+
+    pub fn post_effect_group(&self, frame: &mut RenderFrame<'_>) -> Option<BindGroup> {
+        if !self.enabled {
+            return None;
+        }
+        let Some(targets) = &self.targets else {
+            return None;
+        };
+        let (device, depth) = (frame.device, frame.depth);
+        let write = self.parity ^ 1;
+        let bind = device.create_bind_group(&BindGroupDescriptor {
             label: Some("cloud_composite"),
             layout: &self.composite_bind_layout,
             entries: &[
@@ -387,23 +401,13 @@ impl Cloud {
                 },
             ],
         });
+        Some(bind)
+    }
 
-        let mut rpass = frame.encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("cloud_composite"),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: surface,
-                resolve_target: None,
-                ops: Operations {
-                    load: LoadOp::Load,
-                    store: StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            ..Default::default()
-        });
+    pub fn draw(&self, rpass: &mut RenderPass<'_>, composite: &BindGroup, world: &World) {
         rpass.set_pipeline(&self.composite);
         rpass.set_bind_group(0, &world.group, &[]);
-        rpass.set_bind_group(1, &composite, &[]);
+        rpass.set_bind_group(1, composite, &[]);
         rpass.draw(0..3, 0..1);
     }
 }

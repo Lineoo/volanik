@@ -226,12 +226,23 @@ impl Volanik {
 
     fn draw(&mut self) {
         self.render.render(&mut self.overlay, |frame| {
-            let mut rpass = frame.scene();
-            self.skybox.draw(&mut rpass, &self.world);
-            self.building.draw(&mut rpass, &self.world);
-            self.terrain.draw(&mut rpass);
-            drop(rpass);
-            self.cloud.draw(frame, &self.world);
+            if let Some(mut rpass) = self.cloud.cloud_pass(frame) {
+                self.cloud.draw_cloud(&mut rpass, &self.world);
+            }
+
+            if let Some(mut rpass) = self.cloud.resolve_pass(frame) {
+                self.cloud.draw_resolve(&mut rpass);
+            }
+
+            let post_effect = self.cloud.post_effect_group(frame);
+
+            let rpass = &mut frame.scene();
+            self.skybox.draw(rpass, &self.world);
+            self.building.draw(rpass, &self.world);
+            self.terrain.draw(rpass);
+            if let Some(group) = post_effect {
+                self.cloud.draw(rpass, &group, &self.world);
+            }
         });
     }
 }
