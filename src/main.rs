@@ -6,6 +6,7 @@ use crate::{
     cloud::{Cloud, CloudsUniform},
     control::Control,
     cycle::Cycle,
+    hud::{Hud, HudSettings},
     music::Music,
     overlay::Overlay,
     remote::Remote,
@@ -26,6 +27,7 @@ mod cloud;
 mod control;
 mod cycle;
 mod gamepad;
+mod hud;
 mod material;
 mod math;
 mod mesh;
@@ -65,6 +67,7 @@ struct Volanik {
     cloud: Cloud,
     building: Building,
     terrain: Terrain,
+    hud: Hud,
     sound: Sound,
     wind: Wind,
     music: Music,
@@ -82,6 +85,7 @@ struct VolanikState {
     wind_settings: WindSettings,
     skybox_uniform: SkyboxUniform,
     building_settings: BuildingSettings,
+    hud_settings: HudSettings,
 }
 
 impl Volanik {
@@ -98,6 +102,7 @@ impl Volanik {
         let cloud = Cloud::new(render_kit, &world_layout);
         let building = Building::new(render_kit, &world_layout);
         let terrain = Terrain::new(render_kit);
+        let hud = Hud::new(render_kit, &world_layout);
         let world = World::new(render_kit.device, &world_layout);
         let time = Time::now();
         let sound = Sound::new();
@@ -116,6 +121,7 @@ impl Volanik {
             cloud,
             building,
             terrain,
+            hud,
             sound,
             wind,
             music,
@@ -134,6 +140,12 @@ impl Volanik {
 
         let world = physics::World::new(0.0, self.building.shapes().iter().copied());
         let vel = (self.state.control).update(&mut self.state.camera, input, dt, &world);
+        self.hud.update(
+            &self.state.camera,
+            &self.state.control,
+            &self.state.hud_settings,
+            dt,
+        );
 
         self.state.cycle.update(input, dt);
         self.state.clouds_uniform.update(dt);
@@ -157,6 +169,7 @@ impl Volanik {
                 frame.terrain(&mut self.state.terrain_settings, &self.terrain);
                 frame.wind(&mut self.state.wind_settings);
                 frame.building(&mut self.state.building_settings);
+                frame.hud(&mut self.state.hud_settings);
                 frame.sound(&mut self.state.sound_settings, &self.sound);
                 frame.bar(
                     || hide_requested = true,
@@ -183,6 +196,7 @@ impl Volanik {
 
         let kit = self.render.kit();
         self.building.prepare(kit, &self.state.building_settings);
+        self.hud.prepare(kit);
         self.world.write(
             kit.device,
             kit.queue,
@@ -214,6 +228,7 @@ impl Volanik {
         self.terrain.reload(kit);
         self.cloud.reload(kit);
         self.building.reload(kit);
+        self.hud.reload(kit);
     }
 
     fn play(&self) {
@@ -241,10 +256,13 @@ impl Volanik {
                 self.terrain.draw(rpass);
             }
 
-            let group = self.cloud.composite_group(frame);
-            if let Some(group) = group {
-                let rpass = &mut self.cloud.composite_rpass(frame);
-                self.cloud.composite(rpass, &group, &self.world);
+            {
+                let group = self.cloud.composite_group(frame);
+                let rpass = &mut frame.overlay();
+                if let Some(group) = group {
+                    self.cloud.composite(rpass, &group, &self.world);
+                }
+                self.hud.draw(rpass, &self.world, &self.state.hud_settings);
             }
         });
     }

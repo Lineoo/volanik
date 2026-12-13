@@ -28,10 +28,12 @@
     - `common.wgsl` 噪声，哈希和常量
     - `atmos.wgsl` 行星与大气
     - `building.wgsl` 混凝土建筑
+    - `hud.wgsl` 半透明 HUD 指示器
 
 **2. 引擎**
 
 - `overlay` - egui 调试面板
+- `hud` - 视角跟随的 HUD 指示器与墙体反馈
 - `remote` - 远程控制
 - `physics` - 行走物理：胶囊体碰撞与地面、墙面接触
 - `control` - 场景参数控制，相机变换，行走状态与墙跑、墙跳、爬墙

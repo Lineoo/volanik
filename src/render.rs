@@ -82,6 +82,10 @@ impl<'a> RenderFrame<'a> {
             plain_rpass(self.clear_color, self.surface, self.depth, self.encoder)
         }
     }
+
+    pub fn overlay(&mut self) -> RenderPass<'_> {
+        overlay_rpass(self.surface, self.encoder)
+    }
 }
 
 impl RenderKit<'_> {
@@ -270,7 +274,7 @@ impl Render {
         }
 
         if overlay.has_content() {
-            let rpass = overlay_rpass(&surface_view, &depth_view, &mut encoder);
+            let rpass = overlay_rpass(&surface_view, &mut encoder);
             let mut rpass = rpass.forget_lifetime();
             overlay.draw(&mut rpass);
             overlay.finish();
@@ -480,7 +484,6 @@ fn plain_rpass<'encoder>(
 
 fn overlay_rpass<'encoder>(
     surface_view: &TextureView,
-    depth_view: &TextureView,
     encoder: &'encoder mut CommandEncoder,
 ) -> RenderPass<'encoder> {
     encoder.begin_render_pass(&RenderPassDescriptor {
@@ -494,14 +497,7 @@ fn overlay_rpass<'encoder>(
             },
             depth_slice: None,
         })],
-        depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-            view: depth_view,
-            depth_ops: Some(Operations {
-                load: LoadOp::Load,
-                store: StoreOp::Store,
-            }),
-            stencil_ops: None,
-        }),
+        depth_stencil_attachment: None,
         timestamp_writes: None,
         ..Default::default()
     })

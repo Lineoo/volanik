@@ -6,6 +6,7 @@ pub enum Shaders {
     CloudTaa,
     Terrain,
     Building,
+    Hud,
     Fallback,
 }
 
@@ -40,6 +41,12 @@ impl Shaders {
                 "{}\n{}",
                 include_str!("shaders/common.wgsl"),
                 include_str!("shaders/building.wgsl")
+            )
+            .into(),
+            Shaders::Hud => format!(
+                "{}\n{}",
+                include_str!("shaders/common.wgsl"),
+                include_str!("shaders/hud.wgsl")
             )
             .into(),
             Self::Fallback => include_str!("shaders/fallback.wgsl").into(),
@@ -77,6 +84,12 @@ impl Shaders {
                 "{}\n{}",
                 read("src/shaders/common.wgsl"),
                 read("src/shaders/building.wgsl")
+            )
+            .into(),
+            Shaders::Hud => format!(
+                "{}\n{}",
+                read("src/shaders/common.wgsl"),
+                read("src/shaders/hud.wgsl")
             )
             .into(),
             Self::Fallback => include_str!("shaders/fallback.wgsl").into(),

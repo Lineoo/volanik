@@ -15,8 +15,8 @@ impl Default for Camera {
             translation: Vec3::new(0.0, 0.0, 1_000.0),
             rot: Quat::from_euler(EulerRot::ZXZ, 0.0, 1.68, 0.0),
             fov: 1.8,
-            near: 10.0,
-            far: 1_000_000.0,
+            near: 0.1,
+            far: 100_000.0,
         }
     }
 }

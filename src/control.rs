@@ -70,6 +70,8 @@ pub struct Walking {
     pub jump_held: bool,
     pub wall_time: f32,
     pub wall: Option<Vec3>,
+    pub wall_jumps: u32,
+    pub wall_jump_normal: Vec3,
 }
 
 impl Default for Floating {
@@ -103,6 +105,8 @@ impl Default for Walking {
             jump_held: false,
             wall_time: WALL_RUN_TIME,
             wall: None,
+            wall_jumps: 0,
+            wall_jump_normal: Vec3::ZERO,
         }
     }
 }
@@ -234,6 +238,8 @@ impl Control {
                     grounded,
                     wall_time,
                     wall,
+                    wall_jumps,
+                    wall_jump_normal,
                 } = &mut self.walking;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
@@ -270,6 +276,8 @@ impl Control {
                         velocity.x = normal.x * *wall_jump;
                         velocity.y = normal.y * *wall_jump;
                         velocity.z = *jump;
+                        *wall_jumps = wall_jumps.wrapping_add(1);
+                        *wall_jump_normal = normal;
                     } else if climbing {
                         let tangent = wish - normal * wish.dot(normal);
                         velocity.x = tangent.x - normal.x * WALL_STICK;

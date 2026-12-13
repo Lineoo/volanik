@@ -18,6 +18,7 @@ use crate::{
     cloud::CloudsUniform,
     control::{Control, ControlMode, Gliding, Walking},
     cycle::Cycle,
+    hud::{HudMarker, HudSettings},
     remote::Remote,
     render::{Render, RenderKit},
     skybox::SkyboxUniform,
@@ -64,14 +65,7 @@ impl Overlay {
         install_fonts(&context);
         context.set_visuals(Visuals::dark());
 
-        let renderer = Renderer::new(
-            kit.device,
-            kit.format,
-            RendererOptions {
-                depth_stencil_format: Some(wgpu::TextureFormat::Depth32Float),
-                ..Default::default()
-            },
-        );
+        let renderer = Renderer::new(kit.device, kit.format, RendererOptions::default());
         let raw_input = fresh_raw_input(kit.scale as f32);
 
         Self {
@@ -712,6 +706,90 @@ impl OverlayFrame<'_> {
         });
     }
 
+    pub fn hud(&mut self, settings: &mut HudSettings) {
+        self.ui.separator();
+        CollapsingHeader::new("HUD").show(self.ui, |ui| {
+            ui.checkbox(&mut settings.enabled, "启用");
+            Grid::new("hud")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("不透明度");
+                    ui.add(Slider::new(&mut settings.opacity, 0.0..=1.0).show_value(false));
+                    ui.end_row();
+
+                    ui.label("距离");
+                    ui.add(
+                        DragValue::new(&mut settings.distance)
+                            .speed(1.0)
+                            .range(1.0..=1000.0)
+                            .suffix(" m"),
+                    );
+                    ui.end_row();
+
+                    ui.label("轴距");
+                    ui.add(
+                        DragValue::new(&mut settings.spacing)
+                            .speed(0.5)
+                            .range(0.0..=1000.0)
+                            .suffix(" m"),
+                    );
+                    ui.end_row();
+
+                    ui.label("跟随延迟");
+                    ui.add(
+                        DragValue::new(&mut settings.follow_tau)
+                            .speed(1e-3)
+                            .range(0.0..=1.0)
+                            .suffix(" s"),
+                    );
+                    ui.end_row();
+
+                    ui.label("贴墙增益");
+                    ui.add(
+                        DragValue::new(&mut settings.wall_gain)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("墙跳增益");
+                    ui.add(
+                        DragValue::new(&mut settings.kick_gain)
+                            .speed(0.01)
+                            .range(0.0..=2.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("墙跳衰减");
+                    ui.add(
+                        DragValue::new(&mut settings.kick_tau)
+                            .speed(1e-3)
+                            .range(0.01..=2.0)
+                            .suffix(" s"),
+                    );
+                    ui.end_row();
+                });
+
+            Grid::new("hud_markers")
+                .num_columns(3)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("");
+                    ui.label("位置偏移");
+                    ui.label("尺寸");
+                    ui.end_row();
+                    for (name, marker) in [("左", &mut settings.left), ("右", &mut settings.right)]
+                    {
+                        ui.label(name);
+                        marker_ui(ui, marker);
+                        ui.end_row();
+                    }
+                });
+            ui.small("行走模式下贴墙时对应侧膨胀，墙跳触发一次脉冲");
+        });
+    }
+
     pub fn sound(&mut self, settings: &mut SoundSettings, sound: &Sound) {
         self.ui.separator();
         CollapsingHeader::new("声音输出").show(self.ui, |ui| {
@@ -841,6 +919,39 @@ impl OverlayFrame<'_> {
             }
         });
     }
+}
+
+fn marker_ui(ui: &mut Ui, marker: &mut HudMarker) {
+    ui.horizontal(|ui| {
+        ui.add(
+            DragValue::new(&mut marker.offset.x)
+                .speed(0.1)
+                .prefix("X ")
+                .suffix(" m"),
+        );
+        ui.add(
+            DragValue::new(&mut marker.offset.y)
+                .speed(0.1)
+                .prefix("Y ")
+                .suffix(" m"),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.add(
+            DragValue::new(&mut marker.size.x)
+                .speed(0.1)
+                .range(0.01..=100.0)
+                .prefix("X ")
+                .suffix(" m"),
+        );
+        ui.add(
+            DragValue::new(&mut marker.size.y)
+                .speed(0.1)
+                .range(0.01..=100.0)
+                .prefix("Y ")
+                .suffix(" m"),
+        );
+    });
 }
 
 fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {
