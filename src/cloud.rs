@@ -55,6 +55,10 @@ pub struct CloudsUniform {
     pub enabled: f32,
     pub taa: f32,
     pub resolution: f32,
+    pub dual: f32,
+    pub lobe: f32,
+    pub octave: i32,
+    pub atten: f32,
     pub _pad: [f32; 2],
 }
 
@@ -66,8 +70,8 @@ impl Default for CloudsUniform {
             density: 0.22,
             step: 12,
             dist: 67.3e3,
-            scatter: 1e-3,
-            absorb: 0.0,
+            scatter: 10e-3,
+            absorb: 1e-3,
             ior: 0.35,
             light_step: 4,
             light_dist: 2e3,
@@ -77,6 +81,10 @@ impl Default for CloudsUniform {
             enabled: 1.0,
             taa: 0.95,
             resolution: 0.5,
+            dual: -0.2,
+            lobe: 0.25,
+            octave: 3,
+            atten: 0.4,
             _pad: [0.0; 2],
         }
     }

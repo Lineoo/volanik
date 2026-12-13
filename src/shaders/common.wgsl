@@ -57,6 +57,10 @@ struct Clouds {
     enabled: f32,
     taa: f32,
     resolution: f32,
+    dual: f32,
+    lobe: f32,
+    octave: i32,
+    atten: f32,
 }
 
 const E                 : f32 = 2.71828182845904523536028747135266250;

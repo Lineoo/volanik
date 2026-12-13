@@ -928,11 +928,39 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
             );
             ui.end_row();
 
-            ui.label("IOR");
+            ui.label("IOR 前瓣");
             ui.add(
                 DragValue::new(&mut clouds.ior)
                     .speed(0.05)
                     .range(-1.0..=1.0),
+            );
+            ui.end_row();
+
+            ui.label("IOR 后瓣");
+            ui.add(
+                DragValue::new(&mut clouds.dual)
+                    .speed(0.05)
+                    .range(-1.0..=1.0),
+            );
+            ui.end_row();
+
+            ui.label("瓣混合");
+            ui.add(
+                DragValue::new(&mut clouds.lobe)
+                    .speed(0.01)
+                    .range(0.0..=1.0),
+            );
+            ui.end_row();
+
+            ui.label("散射阶数");
+            ui.add(DragValue::new(&mut clouds.octave).speed(0.1).range(1..=4));
+            ui.end_row();
+
+            ui.label("阶衰减");
+            ui.add(
+                DragValue::new(&mut clouds.atten)
+                    .speed(0.01)
+                    .range(0.0..=1.0),
             );
             ui.end_row();
 

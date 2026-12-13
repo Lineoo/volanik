@@ -46,7 +46,7 @@ fn fs_main(in: VertexOutput) -> Fragment {
 // Clouds //
 
 fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
-    let sun_phase = henyey_greenstein(dot(dir, dir_sun), clouds.ior);
+    let cos_sun = dot(dir, dir_sun);
 
     var color = vec3f();
     var dens = 0.0;
@@ -55,6 +55,8 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     let s_high = spherical_intersect_bi(p, dir, 80e3);
     var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
     if s > 300e3 { return Fragment(vec4f(0), 1.0); }
+    let sigma = clouds.scatter + clouds.absorb;
+    let albedo = clouds.scatter / sigma;
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
     let interval = mix(0.5, hash13(dir * 213.7 + fract(world.time * 10.0)), clouds.random);
     for (var i = 0; i < clouds.step; i++) {
@@ -81,14 +83,28 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
             dens_atmos += atmos_density(p_atmos, atmos) * ds_atmos;
         }
 
-        let transmission = exp(-(clouds.absorb + clouds.scatter) * (dens + dens_sun));
         let trans_atmos = exp(-atmos.beta_ray * dens_atmos);
+        let sun = atmos.irradiation * trans_atmos;
+        let occl = fma(-sigma, dens, -sigma * dens_sun);
 
-        let this_color = atmos.irradiation * trans_atmos * transmission * sun_phase
-            * (clouds.scatter / (clouds.scatter + clouds.absorb))
-            * (1.0 - exp(-(clouds.scatter + clouds.absorb) * density * ds));
+        // Sub-octave scattering orders: each order sees a fraction of the
+        // extinction, a flatter phase lobe and a reduced light optical depth.
+        var phase = cloud_phase(cos_sun, 1.0);
+        var weight = 1.0;
+        var a = 1.0;
+        var f = 0.5;
+        for (var k = 0; k < 4; k++) {
+            let tram = exp(-sigma * a * density * ds);
+            let trans = exp(occl * a);
+            let lamp = (1.0 - tram) * trans * albedo * weight;
+            color += sun * phase * lamp;
+            weight *= a;
+            a *= clouds.atten;
+            if (k + 1 >= clouds.octave) { break; }
+            f *= 0.5;
+            phase = cloud_phase(cos_sun, f);
+        }
 
-        color += this_color;
         dens += density * ds;
         s += ds;
     }
@@ -108,15 +124,22 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     return Fragment(vec4f(color, a), hit.z / hit.w);
 }
 
-// c: cos(t), g: IOR
 fn henyey_greenstein(c: f32, g: f32) -> f32 {
-    let g2 = g * g;
-    return (1 - g2) / pow(1 + g2 - 2 * g * c, 1.5) / 4 / PI;
+    let r = fma(-2.0 * g, c, fma(g, g, 1.0));
+    return (1.0 - g * g) / (4.0 * PI * r * sqrt(r));
+}
+
+// Two Henyey-Greenstein lobes: forward at `clouds.ior`, back at `clouds.dual`,
+// blended by `clouds.lobe`. `f` < 1 flattens the lobes for higher orders.
+fn cloud_phase(c: f32, f: f32) -> f32 {
+    let forward = henyey_greenstein(c, clouds.ior * f);
+    let back = henyey_greenstein(c, clouds.dual * f);
+    return mix(forward, back, clouds.lobe);
 }
 
 fn cloud_density(p: vec3f) -> f32 {
     let height = spherical_height(p);
-    let mask = smoothstep(3e3, 4e3, height) * (1 - smoothstep(9e3, 80e3, height));
+    let mask = smoothstep(3e3, 10e3, height) * (1 - smoothstep(20e3, 80e3, height));
     if mask < 1e-3 { return 0.0; }
     let gate = 1 - clouds.density;
     let value = (fbm4_vnoise3((p + clouds.noise_offset) * clouds.noise_scale) * 0.5 + 0.5) * mask;
