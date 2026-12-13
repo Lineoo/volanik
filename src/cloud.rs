@@ -1,13 +1,38 @@
-use std::time::Duration;
+use std::{mem::size_of, time::Duration};
 
-use glam::Vec3A;
+use glam::{Mat4, Vec2, Vec3A};
 use wgpu::*;
 
-use crate::{render::RenderKit, shaders::Shaders, world::World};
+use crate::{
+    camera::Camera,
+    render::{RenderFrame, RenderKit},
+    shaders::Shaders,
+    world::World,
+};
+
+const INTERMEDIATE_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 pub struct Cloud {
-    layout: PipelineLayout,
     pipeline: RenderPipeline,
+    resolve: RenderPipeline,
+    composite: RenderPipeline,
+
+    cloud_layout: PipelineLayout,
+    resolve_pipeline_layout: PipelineLayout,
+    composite_pipeline_layout: PipelineLayout,
+    resolve_bind_layout: BindGroupLayout,
+    composite_bind_layout: BindGroupLayout,
+
+    runtime: Buffer,
+    runtime_cloud: BindGroup,
+
+    targets: Option<Targets>,
+    enabled: bool,
+    parity: usize,
+    frame: u32,
+    prev: Mat4,
+    prev_jitter: Vec2,
+    valid: bool,
 }
 
 #[repr(C)]
@@ -28,6 +53,9 @@ pub struct CloudsUniform {
     pub edge: f32,
     pub random: f32,
     pub enabled: f32,
+    pub taa: f32,
+    pub resolution: f32,
+    pub _pad: [f32; 2],
 }
 
 impl Default for CloudsUniform {
@@ -47,62 +75,398 @@ impl Default for CloudsUniform {
             edge: 0.1,
             random: 1.0,
             enabled: 0.0,
+            taa: 0.95,
+            resolution: 0.5,
+            _pad: [0.0; 2],
         }
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
+struct Runtime {
+    ndc_to_local: Mat4,
+    local_to_world: Mat4,
+    prev_world_to_ndc: Mat4,
+    jitter: Vec2,
+    prev_jitter: Vec2,
+    taa: f32,
+    history_valid: f32,
+    _pad: [f32; 2],
+}
+
+struct Targets {
+    size: (u32, u32),
+    current: TextureView,
+    current_dist: TextureView,
+    history: [TextureView; 2],
+    resolve_groups: [BindGroup; 2],
 }
 
 impl Cloud {
     pub fn new(kit: RenderKit, world: &BindGroupLayout) -> Cloud {
         let device = kit.device;
 
-        let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+        let runtime_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("cloud_runtime"),
+            entries: &[uniform_entry(0)],
+        });
+        let resolve_bind_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("cloud_resolve"),
+            entries: &[
+                uniform_entry(0),
+                texture_entry(1),
+                texture_entry(2),
+                texture_entry(3),
+            ],
+        });
+        let composite_bind_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("cloud_composite"),
+            entries: &[
+                texture_entry(0),
+                texture_entry(1),
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: TextureSampleType::Depth,
+                        view_dimension: TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+        let cloud_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("cloud"),
-            bind_group_layouts: &[Some(world)],
+            bind_group_layouts: &[Some(world), Some(&runtime_layout)],
+            immediate_size: 0,
+        });
+        let resolve_pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("cloud_resolve"),
+            bind_group_layouts: &[Some(&resolve_bind_layout)],
+            immediate_size: 0,
+        });
+        let composite_pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("cloud_composite"),
+            bind_group_layouts: &[Some(world), Some(&composite_bind_layout)],
             immediate_size: 0,
         });
 
+        let runtime = device.create_buffer(&BufferDescriptor {
+            label: Some("cloud_runtime"),
+            size: size_of::<Runtime>() as u64,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let runtime_entry = || BindGroupEntry {
+            binding: 0,
+            resource: BindingResource::Buffer(BufferBinding {
+                buffer: &runtime,
+                offset: 0,
+                size: None,
+            }),
+        };
+        let runtime_cloud = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("cloud_runtime"),
+            layout: &runtime_layout,
+            entries: &[runtime_entry()],
+        });
         let errors = device.push_error_scope(ErrorFilter::Validation);
-        let mut shader = device.create_shader_module(ShaderModuleDescriptor {
+        let cloud_shader = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("cloud"),
             source: ShaderSource::Wgsl(Shaders::Cloud.source()),
         });
+        let taa_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("cloud_taa"),
+            source: ShaderSource::Wgsl(Shaders::CloudTaa.source()),
+        });
+
+        let pipeline = cloud_pipeline(kit, &cloud_layout, &cloud_shader);
+        let resolve = resolve_pipeline(kit, &resolve_pipeline_layout, &taa_shader);
+        let composite = composite_pipeline(kit, &composite_pipeline_layout, &taa_shader);
 
         if let Some(errors) = pollster::block_on(errors.pop()) {
             log::warn!("{errors}");
-            shader = device.create_shader_module(ShaderModuleDescriptor {
-                label: Some("cloud"),
-                source: ShaderSource::Wgsl(Shaders::Fallback.source()),
-            });
         }
 
-        let pipeline = pipeline(kit, &layout, &shader);
+        Cloud {
+            pipeline,
+            resolve,
+            composite,
+            cloud_layout,
+            resolve_pipeline_layout,
+            composite_pipeline_layout,
+            resolve_bind_layout,
+            composite_bind_layout,
+            runtime,
+            runtime_cloud,
+            targets: None,
+            enabled: false,
+            parity: 0,
+            frame: 0,
+            prev: Mat4::IDENTITY,
+            prev_jitter: Vec2::ZERO,
+            valid: false,
+        }
+    }
 
-        Cloud { layout, pipeline }
+    pub fn prepare(&mut self, kit: RenderKit, camera: &Camera, clouds: &CloudsUniform) {
+        let device = kit.device;
+        let scale = clouds.resolution.clamp(0.25, 1.0);
+        let size = (
+            ((kit.size.width as f32 * scale).round() as u32).max(1),
+            ((kit.size.height as f32 * scale).round() as u32).max(1),
+        );
+
+        if self
+            .targets
+            .as_ref()
+            .is_none_or(|targets| targets.size != size)
+        {
+            self.targets = Some(Targets::new(
+                device,
+                &self.resolve_bind_layout,
+                &self.runtime,
+                size,
+            ));
+            self.parity = 1;
+            self.valid = false;
+        }
+
+        let aspect = kit.aspect_ratio();
+        let world_to_ndc = camera.local_to_ndc(aspect) * camera.world_to_local();
+        let enabled = clouds.enabled > 0.5 && clouds.taa > 0.0 && self.valid;
+        let jitter = if enabled {
+            let (x, y) = (
+                radical_inverse(self.frame % 16 + 1, 2),
+                radical_inverse(self.frame % 16 + 1, 3),
+            );
+            Vec2::new(
+                (x - 0.5) * 2.0 / size.0 as f32,
+                (y - 0.5) * 2.0 / size.1 as f32,
+            )
+        } else {
+            Vec2::ZERO
+        };
+
+        let runtime = Runtime {
+            ndc_to_local: camera.ndc_to_local(aspect),
+            local_to_world: camera.local_to_world(),
+            prev_world_to_ndc: self.prev,
+            jitter,
+            prev_jitter: self.prev_jitter,
+            taa: clouds.taa,
+            history_valid: if enabled { 1.0 } else { 0.0 },
+            _pad: [0.0; 2],
+        };
+        kit.queue
+            .write_buffer(&self.runtime, 0, bytemuck::bytes_of(&runtime));
+
+        self.prev = world_to_ndc;
+        self.prev_jitter = jitter;
+        self.enabled = clouds.enabled > 0.5;
+        self.valid = self.enabled && clouds.taa > 0.0;
+        self.parity ^= 1;
+        self.frame = self.frame.wrapping_add(1);
     }
 
     pub fn reload(&mut self, kit: RenderKit) {
         let device = kit.device;
         let errors = device.push_error_scope(ErrorFilter::Validation);
 
-        let shader = device.create_shader_module(ShaderModuleDescriptor {
+        let cloud_shader = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("cloud"),
             source: ShaderSource::Wgsl(Shaders::Cloud.source_fs()),
         });
+        let taa_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("cloud_taa"),
+            source: ShaderSource::Wgsl(Shaders::CloudTaa.source_fs()),
+        });
 
-        let pipeline = pipeline(kit, &self.layout, &shader);
+        let pipeline = cloud_pipeline(kit, &self.cloud_layout, &cloud_shader);
+        let resolve = resolve_pipeline(kit, &self.resolve_pipeline_layout, &taa_shader);
+        let composite = composite_pipeline(kit, &self.composite_pipeline_layout, &taa_shader);
 
         if let Some(errors) = pollster::block_on(errors.pop()) {
             log::warn!("{errors}");
         } else {
             log::debug!("cloud reload");
             self.pipeline = pipeline;
+            self.resolve = resolve;
+            self.composite = composite;
         }
     }
 
-    pub fn draw(&self, rpass: &mut RenderPass<'_>, world: &World) {
-        rpass.set_pipeline(&self.pipeline);
+    pub fn draw(&self, frame: &mut RenderFrame<'_>, world: &World) {
+        if !self.enabled {
+            return;
+        }
+        let Some(targets) = &self.targets else {
+            return;
+        };
+        let device = frame.device();
+        let surface = frame.surface();
+        let depth = frame.depth();
+        let read = self.parity;
+        let write = self.parity ^ 1;
+        let encoder = frame.encoder();
+        let color = Some(RenderPassColorAttachment {
+            view: &targets.current,
+            resolve_target: None,
+            ops: Operations {
+                load: LoadOp::Clear(Color::BLACK),
+                store: StoreOp::Store,
+            },
+            depth_slice: None,
+        });
+        let dist = Some(RenderPassColorAttachment {
+            view: &targets.current_dist,
+            resolve_target: None,
+            ops: Operations {
+                load: LoadOp::Clear(Color::TRANSPARENT),
+                store: StoreOp::Store,
+            },
+            depth_slice: None,
+        });
+
+        {
+            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("cloud"),
+                color_attachments: &[color, dist],
+                ..Default::default()
+            });
+            rpass.set_pipeline(&self.pipeline);
+            rpass.set_bind_group(0, &world.group, &[]);
+            rpass.set_bind_group(1, &self.runtime_cloud, &[]);
+            rpass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("cloud_taa"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &targets.history[write],
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                ..Default::default()
+            });
+            rpass.set_pipeline(&self.resolve);
+            rpass.set_bind_group(0, &targets.resolve_groups[read], &[]);
+            rpass.draw(0..3, 0..1);
+        }
+
+        let composite = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("cloud_composite"),
+            layout: &self.composite_bind_layout,
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::TextureView(&targets.history[write]),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(&targets.current_dist),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::TextureView(depth),
+                },
+            ],
+        });
+
+        let mut rpass = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("cloud_composite"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: surface,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        });
+        rpass.set_pipeline(&self.composite);
         rpass.set_bind_group(0, &world.group, &[]);
+        rpass.set_bind_group(1, &composite, &[]);
         rpass.draw(0..3, 0..1);
+    }
+}
+
+impl Targets {
+    fn new(
+        device: &Device,
+        resolve_layout: &BindGroupLayout,
+        runtime: &Buffer,
+        (width, height): (u32, u32),
+    ) -> Targets {
+        let current = target_texture(
+            device,
+            width,
+            height,
+            "cloud_current",
+            INTERMEDIATE_TEXTURE_FORMAT,
+        );
+        let current_dist = target_texture(
+            device,
+            width,
+            height,
+            "cloud_current_dist",
+            TextureFormat::R32Float,
+        );
+        let history: [TextureView; 2] = std::array::from_fn(|i| {
+            target_texture(
+                device,
+                width,
+                height,
+                &format!("cloud_history_{i}"),
+                INTERMEDIATE_TEXTURE_FORMAT,
+            )
+        });
+        let resolve_groups: [BindGroup; 2] = std::array::from_fn(|i| {
+            device.create_bind_group(&BindGroupDescriptor {
+                label: Some("cloud_resolve"),
+                layout: resolve_layout,
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::Buffer(BufferBinding {
+                            buffer: runtime,
+                            offset: 0,
+                            size: None,
+                        }),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(&current),
+                    },
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: BindingResource::TextureView(&current_dist),
+                    },
+                    BindGroupEntry {
+                        binding: 3,
+                        resource: BindingResource::TextureView(&history[i]),
+                    },
+                ],
+            })
+        });
+
+        Targets {
+            size: (width, height),
+            current,
+            current_dist,
+            history,
+            resolve_groups,
+        }
     }
 }
 
@@ -112,7 +476,62 @@ impl CloudsUniform {
     }
 }
 
-fn pipeline(kit: RenderKit, layout: &PipelineLayout, shader: &ShaderModule) -> RenderPipeline {
+fn target_texture(
+    device: &Device,
+    width: u32,
+    height: u32,
+    label: &str,
+    format: TextureFormat,
+) -> TextureView {
+    device
+        .create_texture(&TextureDescriptor {
+            label: Some(label),
+            size: Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&TextureViewDescriptor::default())
+}
+
+fn uniform_entry(binding: u32) -> BindGroupLayoutEntry {
+    BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::FRAGMENT,
+        ty: BindingType::Buffer {
+            ty: BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn texture_entry(binding: u32) -> BindGroupLayoutEntry {
+    BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::FRAGMENT,
+        ty: BindingType::Texture {
+            sample_type: TextureSampleType::Float { filterable: false },
+            view_dimension: TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn cloud_pipeline(
+    kit: RenderKit,
+    layout: &PipelineLayout,
+    shader: &ShaderModule,
+) -> RenderPipeline {
     kit.device
         .create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("cloud"),
@@ -124,17 +543,84 @@ fn pipeline(kit: RenderKit, layout: &PipelineLayout, shader: &ShaderModule) -> R
                 buffers: &[],
             },
             primitive: PrimitiveState::default(),
-            depth_stencil: Some(DepthStencilState {
-                format: TextureFormat::Depth32Float,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(CompareFunction::Less),
-                stencil: StencilState::default(),
-                bias: DepthBiasState::default(),
-            }),
-            multisample: kit.multisample,
+            depth_stencil: None,
+            multisample: MultisampleState::default(),
             fragment: Some(FragmentState {
                 module: shader,
                 entry_point: Some("fs_main"),
+                compilation_options: PipelineCompilationOptions::default(),
+                targets: &[
+                    Some(ColorTargetState {
+                        format: INTERMEDIATE_TEXTURE_FORMAT,
+                        blend: None,
+                        write_mask: ColorWrites::default(),
+                    }),
+                    Some(ColorTargetState {
+                        format: TextureFormat::R32Float,
+                        blend: None,
+                        write_mask: ColorWrites::default(),
+                    }),
+                ],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
+fn resolve_pipeline(
+    kit: RenderKit,
+    layout: &PipelineLayout,
+    shader: &ShaderModule,
+) -> RenderPipeline {
+    kit.device
+        .create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("cloud_taa"),
+            layout: Some(layout),
+            vertex: VertexState {
+                module: shader,
+                entry_point: Some("vs_full"),
+                compilation_options: PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: MultisampleState::default(),
+            fragment: Some(FragmentState {
+                module: shader,
+                entry_point: Some("fs_taa"),
+                compilation_options: PipelineCompilationOptions::default(),
+                targets: &[Some(ColorTargetState {
+                    format: INTERMEDIATE_TEXTURE_FORMAT,
+                    blend: None,
+                    write_mask: ColorWrites::default(),
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
+fn composite_pipeline(
+    kit: RenderKit,
+    layout: &PipelineLayout,
+    shader: &ShaderModule,
+) -> RenderPipeline {
+    kit.device
+        .create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("cloud_composite"),
+            layout: Some(layout),
+            vertex: VertexState {
+                module: shader,
+                entry_point: Some("vs_full"),
+                compilation_options: PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: MultisampleState::default(),
+            fragment: Some(FragmentState {
+                module: shader,
+                entry_point: Some("fs_composite"),
                 compilation_options: PipelineCompilationOptions::default(),
                 targets: &[Some(ColorTargetState {
                     format: kit.format,
@@ -145,4 +631,15 @@ fn pipeline(kit: RenderKit, layout: &PipelineLayout, shader: &ShaderModule) -> R
             multiview_mask: None,
             cache: None,
         })
+}
+
+fn radical_inverse(mut index: u32, base: u32) -> f32 {
+    let mut result = 0.0;
+    let mut fraction = 1.0;
+    while index > 0 {
+        fraction /= base as f32;
+        result += fraction * (index % base) as f32;
+        index /= base;
+    }
+    result
 }

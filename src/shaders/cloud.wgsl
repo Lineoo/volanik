@@ -5,12 +5,23 @@ struct VertexOutput {
 
 struct Fragment {
     @location(0) color: vec4f,
-    @builtin(frag_depth) depth: f32,
+    @location(1) dist: f32,
+}
+
+struct Runtime {
+    ndc_to_local: mat4x4f,
+    local_to_world: mat4x4f,
+    prev_world_to_ndc: mat4x4f,
+    jitter: vec2f,
+    prev_jitter: vec2f,
+    taa: f32,
+    history_valid: f32,
 }
 
 @group(0) @binding(0) var<uniform> world: World;
 @group(0) @binding(1) var<uniform> clouds: Clouds;
 @group(0) @binding(2) var<uniform> atmos: Skybox;
+@group(1) @binding(0) var<uniform> runtime: Runtime;
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
@@ -28,7 +39,7 @@ fn fs_main(in: VertexOutput) -> Fragment {
         return Fragment(vec4f(0), 1.0);
     }
 
-    let ray = camera_ray(in.ndc, world.ndc_to_local, world.local_to_world);
+    let ray = camera_ray(in.ndc + runtime.jitter, world.ndc_to_local, world.local_to_world);
     return fs_clouds(ray.origin, ray.dir, world.sun_dir);
 }
 
@@ -39,25 +50,23 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
 
     var color = vec3f();
     var dens = 0.0;
-    var depth = 1.0;
-    var hit = false;
+    var hit_dist = 1e9;
     let s_low = spherical_intersect_bi(p, dir, 4000);
     let s_high = spherical_intersect_bi(p, dir, 10000);
     var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
     if s > 300e3 { return Fragment(vec4f(0), 1.0); }
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
-    let interval = mix(0.5, hash13(dir * 21.3 + fract(world.time * 10.0)), clouds.random);
+    let interval = mix(0.5, hash13(dir * 213.7 + fract(world.time * 10.0)), clouds.random);
     for (var i = 0; i < clouds.step; i++) {
         let ds = clouds.dist * f32((i + 1) * (i + 1)) / noum;
         let p_cloud = p + dir * (s + ds * interval);
         let density = cloud_density(p_cloud);
-        if !hit && density > 0.0 {
-            depth = clip_depth(p_cloud);
-            hit = true;
+        if hit_dist > 1e8 && density > 0.0 {
+            hit_dist = s + ds * interval;
         }
 
         var dens_sun = 0.0;
-        var s_sun = clouds.light_dist / f32(clouds.light_step) * hash13(dir * 63.22);
+        var s_sun = clouds.light_dist / f32(clouds.light_step) * hash13(dir * 632.2);
         for (var j = 0; j < clouds.light_step; j++) {
             let p_sun = p_cloud + dir_sun * s_sun;
             let ds_sun = clouds.light_dist / f32(clouds.light_step);
@@ -87,16 +96,16 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     let transmission = exp(-(clouds.absorb + clouds.scatter) * dens);
     let a = 1 - transmission;
 
+    // let air = atmos_scatter(p, dir, s, dir_sun, 4, 2, atmos);
+    // let transmittance = exp(-atmos.beta_ray * air.a * atmos.fog);
+    // color = mix(air.rgb * atmos.fog, color, transmittance);
+
     let air = atmos_scatter(p, dir, s, dir_sun, 4, 2, atmos);
     let transmittance = exp(-atmos.beta_ray * air.a * atmos.fog);
     color = color * transmittance + air.rgb * atmos.fog * a;
 
-    return Fragment(vec4f(color, a), depth);
-}
-
-fn clip_depth(p: vec3f) -> f32 {
-    let clip = world.local_to_ndc * world.world_to_local * vec4f(p, 1.0);
-    return clamp(clip.z / clip.w, 0.0, 1.0);
+    let hit = world.local_to_ndc * world.world_to_local * vec4f(p + dir * hit_dist, 1.0);
+    return Fragment(vec4f(color, a), hit.z / hit.w);
 }
 
 // c: cos(t), g: IOR

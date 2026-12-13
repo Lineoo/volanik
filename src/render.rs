@@ -33,6 +33,47 @@ pub struct RenderKit<'r> {
     pub scale: f64,
 }
 
+pub struct RenderFrame<'a> {
+    device: &'a Device,
+    encoder: &'a mut CommandEncoder,
+    surface: &'a TextureView,
+    depth: &'a TextureView,
+    msaa: Option<&'a TextureView>,
+    clear_color: Color,
+}
+
+impl<'a> RenderFrame<'a> {
+    pub fn scene(&mut self) -> RenderPass<'_> {
+        if let Some(msaa) = self.msaa {
+            msaa_rpass(
+                self.clear_color,
+                msaa,
+                self.surface,
+                self.depth,
+                self.encoder,
+            )
+        } else {
+            plain_rpass(self.clear_color, self.surface, self.depth, self.encoder)
+        }
+    }
+
+    pub fn encoder(&mut self) -> &mut CommandEncoder {
+        self.encoder
+    }
+
+    pub fn device(&self) -> &'a Device {
+        self.device
+    }
+
+    pub fn surface(&self) -> &'a TextureView {
+        self.surface
+    }
+
+    pub fn depth(&self) -> &'a TextureView {
+        self.depth
+    }
+}
+
 impl RenderKit<'_> {
     pub fn aspect_ratio(&self) -> f32 {
         self.size.width as f32 / self.size.height as f32
@@ -150,7 +191,7 @@ impl Render {
         &self,
         remote: &Remote,
         overlay: &mut Overlay,
-        f: impl FnOnce(&mut RenderPass<'static>),
+        f: impl FnOnce(&mut RenderFrame<'_>),
     ) {
         let surface = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => Ok(surface_texture),
@@ -202,28 +243,24 @@ impl Render {
             overlay.prepare(&self.device, &self.queue, &mut encoder);
         }
 
-        let rpass = if let Some(msaa_view) = msaa_view {
-            msaa_rpass(
-                self.clear_color,
-                &msaa_view,
-                &surface_view,
-                &depth_view,
-                &mut encoder,
-            )
-        } else {
-            plain_rpass(self.clear_color, &surface_view, &depth_view, &mut encoder)
-        };
-
-        let mut rpass = rpass.forget_lifetime();
-
-        f(&mut rpass);
+        {
+            let mut frame = RenderFrame {
+                device: &self.device,
+                encoder: &mut encoder,
+                surface: &surface_view,
+                depth: &depth_view,
+                msaa: msaa_view.as_ref(),
+                clear_color: self.clear_color,
+            };
+            f(&mut frame);
+        }
 
         if overlay.has_content() {
+            let rpass = overlay_rpass(&surface_view, &depth_view, &mut encoder);
+            let mut rpass = rpass.forget_lifetime();
             overlay.draw(&mut rpass);
             overlay.finish();
         }
-
-        drop(rpass);
 
         let exports = remote.take_export_requests();
         if let Some(buffer) = &self.export
@@ -381,7 +418,14 @@ fn msaa_rpass<'encoder>(
             },
             depth_slice: None,
         })],
-        depth_stencil_attachment: Some(depth_attachment(depth_view)),
+        depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+            view: depth_view,
+            depth_ops: Some(Operations {
+                load: LoadOp::Clear(1.0),
+                store: StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
         timestamp_writes: None,
         ..Default::default()
     })
@@ -404,21 +448,46 @@ fn plain_rpass<'encoder>(
             },
             depth_slice: None,
         })],
-        depth_stencil_attachment: Some(depth_attachment(depth_view)),
+        depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+            view: depth_view,
+            depth_ops: Some(Operations {
+                load: LoadOp::Clear(1.0),
+                store: StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
         timestamp_writes: None,
         ..Default::default()
     })
 }
 
-fn depth_attachment(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
-    RenderPassDepthStencilAttachment {
-        view,
-        depth_ops: Some(Operations {
-            load: LoadOp::Clear(1.0),
-            store: StoreOp::Store,
+fn overlay_rpass<'encoder>(
+    surface_view: &TextureView,
+    depth_view: &TextureView,
+    encoder: &'encoder mut CommandEncoder,
+) -> RenderPass<'encoder> {
+    encoder.begin_render_pass(&RenderPassDescriptor {
+        label: Some("overlay_rpass"),
+        color_attachments: &[Some(RenderPassColorAttachment {
+            view: surface_view,
+            resolve_target: None,
+            ops: Operations {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+            },
+            depth_slice: None,
+        })],
+        depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+            view: depth_view,
+            depth_ops: Some(Operations {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+            }),
+            stencil_ops: None,
         }),
-        stencil_ops: None,
-    }
+        timestamp_writes: None,
+        ..Default::default()
+    })
 }
 
 fn depth_texture(config: &SurfaceConfiguration) -> TextureDescriptor<'static> {
@@ -433,7 +502,7 @@ fn depth_texture(config: &SurfaceConfiguration) -> TextureDescriptor<'static> {
         sample_count: MSAA_SAMPLE_COUNT,
         dimension: TextureDimension::D2,
         format: TextureFormat::Depth32Float,
-        usage: TextureUsages::RENDER_ATTACHMENT,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     }
 }

@@ -198,6 +198,8 @@ impl Volanik {
             &self.state.cycle,
             &self.state.skybox_uniform,
         );
+        self.cloud
+            .prepare(kit, &self.state.camera, &self.state.clouds_uniform);
     }
 
     fn reload(&mut self) {
@@ -217,12 +219,26 @@ impl Volanik {
     }
 
     fn draw(&mut self) {
-        self.render
-            .render(&self.remote, &mut self.overlay, |rpass| {
-                self.skybox.draw(rpass, &self.world);
-                self.building.draw(rpass, &self.world);
-                self.terrain.draw(rpass);
-                self.cloud.draw(rpass, &self.world);
-            });
+        let Self {
+            render,
+            overlay,
+            remote,
+            cloud,
+            skybox,
+            building,
+            terrain,
+            world,
+            ..
+        } = self;
+
+        render.render(remote, overlay, |frame| {
+            {
+                let mut rpass = frame.scene();
+                skybox.draw(&mut rpass, world);
+                building.draw(&mut rpass, world);
+                terrain.draw(&mut rpass);
+            }
+            cloud.draw(frame, world);
+        });
     }
 }

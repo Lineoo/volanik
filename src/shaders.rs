@@ -3,6 +3,7 @@ use std::borrow::Cow;
 pub enum Shaders {
     Skybox,
     Cloud,
+    CloudTaa,
     Terrain,
     Building,
     Fallback,
@@ -21,6 +22,12 @@ impl Shaders {
                 "{}\n{}",
                 include_str!("shaders/common.wgsl"),
                 include_str!("shaders/cloud.wgsl")
+            )
+            .into(),
+            Shaders::CloudTaa => format!(
+                "{}\n{}",
+                include_str!("shaders/common.wgsl"),
+                include_str!("shaders/cloud_taa.wgsl")
             )
             .into(),
             Shaders::Terrain => format!(
@@ -52,6 +59,12 @@ impl Shaders {
                 "{}\n{}",
                 read("src/shaders/common.wgsl"),
                 read("src/shaders/cloud.wgsl")
+            )
+            .into(),
+            Shaders::CloudTaa => format!(
+                "{}\n{}",
+                read("src/shaders/common.wgsl"),
+                read("src/shaders/cloud_taa.wgsl")
             )
             .into(),
             Shaders::Terrain => format!(

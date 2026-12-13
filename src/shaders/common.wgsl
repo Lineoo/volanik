@@ -55,6 +55,8 @@ struct Clouds {
     edge: f32,
     random: f32,
     enabled: f32,
+    taa: f32,
+    resolution: f32,
 }
 
 const E                 : f32 = 2.71828182845904523536028747135266250;

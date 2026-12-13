@@ -861,6 +861,21 @@ fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
         .num_columns(2)
         .spacing([8.0, 4.0])
         .show(ui, |ui| {
+            ui.label("半分辨率");
+            let mut half = clouds.resolution < 0.75;
+            if ui.checkbox(&mut half, "").changed() {
+                clouds.resolution = if half { 0.5 } else { 1.0 };
+            }
+            ui.end_row();
+
+            ui.label("TAA");
+            ui.add(
+                DragValue::new(&mut clouds.taa)
+                    .speed(0.01)
+                    .range(0.0..=1.0),
+            );
+            ui.end_row();
+
             ui.label("密度");
             ui.add(
                 DragValue::new(&mut clouds.density)
