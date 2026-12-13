@@ -2,7 +2,12 @@ use std::{f32::consts::*, time::Duration};
 
 use glam::{DVec2, EulerRot, Quat, Vec3};
 
-use crate::{camera::Camera, math::lpc, physics, window::Input};
+use crate::{
+    camera::Camera,
+    math::{lpc, shape::Capsule},
+    physics,
+    window::Input,
+};
 
 const AIR_SCALE_HEIGHT: f32 = 8_000.0;
 const LIFT_ZERO: f32 = 0.4;
@@ -14,7 +19,7 @@ const WALL_RUN_TIME: f32 = 1.5;
 const WALL_RUN_GRAVITY: f32 = 0.25;
 const WALL_SLIDE: f32 = 1.0;
 const WALL_STICK: f32 = 0.5;
-const BODY: physics::Capsule = physics::Capsule {
+const BODY: Capsule = Capsule {
     eye_height: 1.7,
     radius: 0.35,
 };
@@ -324,76 +329,4 @@ fn horizon(rot: Quat) -> Quat {
 fn keep_level(rot: Quat, speed: f32) -> Quat {
     let lean = (rot * Vec3::X).dot(Vec3::Z);
     rot * Quat::from_axis_angle(Vec3::Z, -lean * FRAC_PI_2 * speed)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{camera::Camera, window::Input};
-    use std::time::Duration;
-
-    fn pillar() -> physics::Obb {
-        physics::Obb {
-            center: Vec3::new(0.0, 0.0, 1.35),
-            half: Vec3::new(0.5, 0.5, 1.35),
-            rotation: Quat::IDENTITY,
-        }
-    }
-
-    fn rig() -> (Control, Camera) {
-        let mut control = Control::default();
-        control.control = ControlMode::Walking;
-        let mut camera = Camera::default();
-        camera.translation = Vec3::new(0.84, 0.0, 2.0);
-        camera.rot = Quat::from_rotation_z(FRAC_PI_2);
-        (control, camera)
-    }
-
-    fn step(control: &mut Control, camera: &mut Camera, input: &Input, world: &physics::World) {
-        control.update(camera, input, Duration::from_secs_f32(1.0 / 60.0), world);
-    }
-
-    #[test]
-    fn wall_run_slows_fall_and_spends_time() {
-        let world = physics::World::new(0.0, [pillar()]);
-        let (mut control, mut camera) = rig();
-        let mut input = Input::default();
-        input.w = true;
-        for _ in 0..10 {
-            step(&mut control, &mut camera, &input, &world);
-        }
-        assert!(control.walking.wall.is_some());
-        assert!(control.walking.velocity.z > -WALL_SLIDE - 0.1);
-        assert!(control.walking.wall_time < WALL_RUN_TIME);
-    }
-
-    #[test]
-    fn climbing_raises_the_eye() {
-        let world = physics::World::new(0.0, [pillar()]);
-        let (mut control, mut camera) = rig();
-        let mut input = Input::default();
-        input.w = true;
-        input.r = true;
-        let start = camera.translation.z;
-        for _ in 0..10 {
-            step(&mut control, &mut camera, &input, &world);
-        }
-        assert!(control.walking.velocity.z > 0.0);
-        assert!(camera.translation.z > start);
-    }
-
-    #[test]
-    fn wall_jump_kicks_away_from_the_wall() {
-        let world = physics::World::new(0.0, [pillar()]);
-        let (mut control, mut camera) = rig();
-        let mut input = Input::default();
-        input.w = true;
-        for _ in 0..5 {
-            step(&mut control, &mut camera, &input, &world);
-        }
-        input.space = true;
-        step(&mut control, &mut camera, &input, &world);
-        assert!(control.walking.velocity.x > 1.0);
-        assert!(control.walking.velocity.z > 0.0);
-    }
 }

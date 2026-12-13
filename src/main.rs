@@ -67,6 +67,7 @@ struct Volanik {
     cloud: Cloud,
     building: Building,
     terrain: Terrain,
+    physics: physics::World,
     hud: Hud,
     sound: Sound,
     wind: Wind,
@@ -101,6 +102,7 @@ impl Volanik {
         let skybox = Skybox::new(render_kit, &world_layout);
         let cloud = Cloud::new(render_kit, &world_layout);
         let building = Building::new(render_kit, &world_layout);
+        let physics = physics::World::new(0.0, []);
         let terrain = Terrain::new(render_kit);
         let hud = Hud::new(render_kit, &world_layout);
         let world = World::new(render_kit.device, &world_layout);
@@ -121,6 +123,7 @@ impl Volanik {
             cloud,
             building,
             terrain,
+            physics,
             hud,
             sound,
             wind,
@@ -138,8 +141,7 @@ impl Volanik {
             false => &self.input,
         };
 
-        let world = physics::World::new(0.0, self.building.shapes().iter().copied());
-        let vel = (self.state.control).update(&mut self.state.camera, input, dt, &world);
+        let vel = (self.state.control).update(&mut self.state.camera, input, dt, &self.physics);
         self.hud.update(
             &self.state.camera,
             &self.state.control,
@@ -196,6 +198,7 @@ impl Volanik {
 
         let kit = self.render.kit();
         self.building.prepare(kit, &self.state.building_settings);
+        self.physics.shapes(self.building.shapes());
         self.hud.prepare(kit);
         self.world.write(
             kit.device,

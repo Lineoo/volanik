@@ -5,9 +5,8 @@ use wgpu::*;
 
 use crate::{
     material::Material,
-    math::{self, noise},
+    math::{self, noise, shape::Obb},
     mesh::{self, Geometry, Mesh},
-    physics::Obb,
     render::RenderKit,
     shaders::Shaders,
     world::World,

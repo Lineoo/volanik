@@ -300,7 +300,7 @@ async fn export(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
         );
     };
 
-    if frame > 1800 || frame < 0  {
+    if frame > 1800 || frame < 0 {
         return error_response(
             StatusCode::BAD_GATEWAY,
             "frame_limit",
