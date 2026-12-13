@@ -51,8 +51,8 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     var color = vec3f();
     var dens = 0.0;
     var hit_dist = 1e9;
-    let s_low = spherical_intersect_bi(p, dir, 4000);
-    let s_high = spherical_intersect_bi(p, dir, 10000);
+    let s_low = spherical_intersect_bi(p, dir, 3e3);
+    let s_high = spherical_intersect_bi(p, dir, 80e3);
     var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
     if s > 300e3 { return Fragment(vec4f(0), 1.0); }
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
@@ -116,7 +116,7 @@ fn henyey_greenstein(c: f32, g: f32) -> f32 {
 
 fn cloud_density(p: vec3f) -> f32 {
     let height = spherical_height(p);
-    let mask = smoothstep(5000, 6000, height) * (1 - smoothstep(9000, 10000, height));
+    let mask = smoothstep(3e3, 4e3, height) * (1 - smoothstep(9e3, 80e3, height));
     if mask < 1e-3 { return 0.0; }
     let gate = 1 - clouds.density;
     let value = (fbm4_vnoise3((p + clouds.noise_offset) * clouds.noise_scale) * 0.5 + 0.5) * mask;

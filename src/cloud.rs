@@ -61,10 +61,10 @@ pub struct CloudsUniform {
 impl Default for CloudsUniform {
     fn default() -> Self {
         CloudsUniform {
-            noise_scale: Vec3A::splat(0.22e-3),
+            noise_scale: Vec3A::new(0.06e-3, 0.06e-3, 0.12e-3),
             noise_offset: Vec3A::ZERO,
             density: 0.22,
-            step: 6,
+            step: 12,
             dist: 67.3e3,
             scatter: 1e-3,
             absorb: 0.0,
@@ -72,9 +72,9 @@ impl Default for CloudsUniform {
             light_step: 4,
             light_dist: 2e3,
             atmos_step: 2,
-            edge: 0.1,
+            edge: 0.020,
             random: 1.0,
-            enabled: 0.0,
+            enabled: 1.0,
             taa: 0.95,
             resolution: 0.5,
             _pad: [0.0; 2],
