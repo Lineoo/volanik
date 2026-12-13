@@ -530,8 +530,12 @@ impl OverlayFrame<'_> {
                                 speed,
                                 gravity,
                                 jump,
+                                wall_jump,
+                                climb,
                                 velocity,
                                 grounded,
+                                wall_time,
+                                wall,
                                 ..
                             } = &mut control.walking;
                             ui.small("控制模式：行走");
@@ -560,11 +564,34 @@ impl OverlayFrame<'_> {
                                     .suffix(" m/s"),
                             );
                             ui.end_row();
+                            ui.label("墙跳");
+                            ui.add(
+                                DragValue::new(wall_jump)
+                                    .speed(0.1)
+                                    .range(0.0..=100.0)
+                                    .suffix(" m/s"),
+                            );
+                            ui.end_row();
+                            ui.label("爬墙");
+                            ui.add(
+                                DragValue::new(climb)
+                                    .speed(0.1)
+                                    .range(0.0..=100.0)
+                                    .suffix(" m/s"),
+                            );
+                            ui.end_row();
                             ui.label("当前速度");
                             ui.monospace(format!("{:.0} m/s", velocity.length()));
                             ui.end_row();
                             ui.label("落地");
                             ui.monospace(if *grounded { "是" } else { "否" });
+                            ui.end_row();
+                            ui.label("墙面");
+                            let wall_text = match wall {
+                                Some(_) => format!("是 {:.1}s", *wall_time),
+                                None => "否".to_owned(),
+                            };
+                            ui.monospace(wall_text);
                             ui.end_row();
                         }
                     }

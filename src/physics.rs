@@ -17,6 +17,14 @@ pub struct Capsule {
     pub radius: f32,
 }
 
+/// Surfaces touched while resolving a capsule.
+#[derive(Default)]
+pub struct Contacts {
+    pub grounded: bool,
+    /// Normal of the most opposed non-floor surface, pointing away from it.
+    pub wall: Option<Vec3>,
+}
+
 pub struct World {
     pub ground: f32,
     pub shapes: Vec<Obb>,
@@ -32,34 +40,43 @@ impl World {
 
     /// Resolves a capsule out of the world and cancels velocity into the
     /// surfaces it touches. `eye` is the top sphere center.
-    ///
-    /// Returns whether the capsule is standing on an up-facing surface.
-    pub fn resolve(&self, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule) -> bool {
-        let mut grounded = false;
+    pub fn resolve(&self, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule) -> Contacts {
+        let mut contacts = Contacts::default();
+        let mut wall: Option<(Vec3, f32)> = None;
         for _ in 0..4 {
             let mut hit = false;
             for shape in &self.shapes {
-                if let Some(normal) = resolve_shape(shape, eye, velocity, body) {
+                if let Some((normal, into)) = resolve_shape(shape, eye, velocity, body) {
                     hit = true;
-                    grounded |= normal.z > 0.5;
+                    if normal.z > 0.5 {
+                        contacts.grounded = true;
+                    } else if normal.z.abs() < 0.5 && wall.is_none_or(|(_, best)| into < best) {
+                        wall = Some((normal, into));
+                    }
                 }
             }
             if !hit {
                 break;
             }
         }
+        contacts.wall = wall.map(|(normal, _)| normal);
         if eye.z - body.eye_height <= self.ground {
             eye.z = self.ground + body.eye_height;
             if velocity.z < 0.0 {
                 velocity.z = 0.0;
             }
-            grounded = true;
+            contacts.grounded = true;
         }
-        grounded
+        contacts
     }
 }
 
-fn resolve_shape(shape: &Obb, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule) -> Option<Vec3> {
+fn resolve_shape(
+    shape: &Obb,
+    eye: &mut Vec3,
+    velocity: &mut Vec3,
+    body: Capsule,
+) -> Option<(Vec3, f32)> {
     let torso = *eye - Vec3::Z * (body.eye_height - body.radius);
     let to_local = shape.rotation.conjugate();
     let a = to_local * (torso - shape.center);
@@ -85,7 +102,7 @@ fn resolve_shape(shape: &Obb, eye: &mut Vec3, velocity: &mut Vec3, body: Capsule
     if into < 0.0 {
         *velocity -= normal * into;
     }
-    Some(normal)
+    Some((normal, into))
 }
 
 fn segment_box(a: Vec3, b: Vec3, half: Vec3) -> (Vec3, Vec3) {
@@ -119,4 +136,43 @@ fn inside_normal(point: Vec3, half: Vec3) -> (Vec3, f32) {
         }
     }
     (normal, depth)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BODY: Capsule = Capsule {
+        eye_height: 1.7,
+        radius: 0.35,
+    };
+
+    fn pillar() -> Obb {
+        Obb {
+            center: Vec3::new(0.0, 0.0, 1.35),
+            half: Vec3::new(0.5, 0.5, 1.35),
+            rotation: Quat::IDENTITY,
+        }
+    }
+
+    #[test]
+    fn ground_contact_has_no_wall() {
+        let world = World::new(0.0, []);
+        let mut eye = Vec3::new(0.0, 0.0, BODY.eye_height);
+        let mut velocity = Vec3::ZERO;
+        let contacts = world.resolve(&mut eye, &mut velocity, BODY);
+        assert!(contacts.grounded);
+        assert!(contacts.wall.is_none());
+    }
+
+    #[test]
+    fn side_contact_reports_wall_normal() {
+        let world = World::new(0.0, [pillar()]);
+        let mut eye = Vec3::new(0.84, 0.0, BODY.eye_height);
+        let mut velocity = Vec3::new(-1.0, 0.0, 0.0);
+        let contacts = world.resolve(&mut eye, &mut velocity, BODY);
+        let wall = contacts.wall.unwrap();
+        assert!(wall.x > 0.99);
+        assert!(velocity.x >= 0.0);
+    }
 }

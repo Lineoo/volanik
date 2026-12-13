@@ -374,7 +374,7 @@ impl Cloud {
         rpass.draw(0..3, 0..1);
     }
 
-    pub fn post_effect_group(&self, frame: &mut RenderFrame<'_>) -> Option<BindGroup> {
+    pub fn composite_group(&self, frame: &mut RenderFrame<'_>) -> Option<BindGroup> {
         if !self.enabled {
             return None;
         }
@@ -404,7 +404,23 @@ impl Cloud {
         Some(bind)
     }
 
-    pub fn draw(&self, rpass: &mut RenderPass<'_>, composite: &BindGroup, world: &World) {
+    pub fn composite_rpass<'f>(&self, frame: &'f mut RenderFrame<'_>) -> RenderPass<'f> {
+        frame.encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("cloud_composite"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: frame.surface,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        })
+    }
+
+    pub fn composite(&self, rpass: &mut RenderPass<'_>, composite: &BindGroup, world: &World) {
         rpass.set_pipeline(&self.composite);
         rpass.set_bind_group(0, &world.group, &[]);
         rpass.set_bind_group(1, composite, &[]);

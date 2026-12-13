@@ -10,6 +10,10 @@ const LIFT_SLOPE: f32 = 4.0;
 const LIFT_LIMIT: f32 = 1.5;
 const INDUCED_DRAG: f32 = 0.1;
 const MAX_STEP: f32 = 0.02;
+const WALL_RUN_TIME: f32 = 1.5;
+const WALL_RUN_GRAVITY: f32 = 0.25;
+const WALL_SLIDE: f32 = 1.0;
+const WALL_STICK: f32 = 0.5;
 const BODY: physics::Capsule = physics::Capsule {
     eye_height: 1.7,
     radius: 0.35,
@@ -59,9 +63,13 @@ pub struct Walking {
     pub speed: f32,
     pub gravity: f32,
     pub jump: f32,
+    pub wall_jump: f32,
+    pub climb: f32,
     pub velocity: Vec3,
     pub grounded: bool,
     pub jump_held: bool,
+    pub wall_time: f32,
+    pub wall: Option<Vec3>,
 }
 
 impl Default for Floating {
@@ -88,9 +96,13 @@ impl Default for Walking {
             speed: 1.5,
             gravity: 9.81,
             jump: 3.5,
+            wall_jump: 4.5,
+            climb: 2.5,
             velocity: Vec3::ZERO,
             grounded: false,
             jump_held: false,
+            wall_time: WALL_RUN_TIME,
+            wall: None,
         }
     }
 }
@@ -216,8 +228,12 @@ impl Control {
                     speed,
                     gravity,
                     jump,
+                    wall_jump,
+                    climb,
                     velocity,
                     grounded,
+                    wall_time,
+                    wall,
                 } = &mut self.walking;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
                 camera.rot = keep_level(camera.rot, self.camera_hold_speed);
@@ -236,19 +252,55 @@ impl Control {
                 let wish = horizon(camera.rot)
                     * wish_dir.normalize_or_zero()
                     * (*speed * wish_dir.length().min(1.0));
-                let jumped = jumped && *grounded;
+                let climb_intent = dir.y.clamp(0.0, 1.0);
 
+                let standing = *grounded;
+                let mut contact = None;
                 *grounded = false;
                 for i in 0..steps {
-                    velocity.x = wish.x;
-                    velocity.y = wish.y;
-                    if i == 0 && jumped {
+                    let wall = contact.or(*wall).map(|n| n.with_z(0.0).normalize_or_zero());
+                    let normal = wall.unwrap_or(Vec3::ZERO);
+                    let pressing = wall.is_some_and(|n| wish.dot(n) < -0.05);
+                    let support = *grounded || (i == 0 && standing);
+                    let climbing = pressing && climb_intent > 0.0 && !support;
+                    let running = pressing && !climbing && !support && *wall_time > 0.0;
+                    let kick = i == 0 && jumped && !support && normal.length_squared() > 0.0;
+
+                    if kick {
+                        velocity.x = normal.x * *wall_jump;
+                        velocity.y = normal.y * *wall_jump;
                         velocity.z = *jump;
+                    } else if climbing {
+                        let tangent = wish - normal * wish.dot(normal);
+                        velocity.x = tangent.x - normal.x * WALL_STICK;
+                        velocity.y = tangent.y - normal.y * WALL_STICK;
+                        velocity.z = *climb * climb_intent;
+                    } else if running {
+                        let tangent = wish - normal * wish.dot(normal);
+                        velocity.x = tangent.x - normal.x * WALL_STICK;
+                        velocity.y = tangent.y - normal.y * WALL_STICK;
+                        velocity.z =
+                            (velocity.z - *gravity * step * WALL_RUN_GRAVITY).max(-WALL_SLIDE);
+                        *wall_time = (*wall_time - step).max(0.0);
+                    } else {
+                        velocity.x = wish.x;
+                        velocity.y = wish.y;
+                        velocity.z -= *gravity * step;
+                        if i == 0 && jumped && standing {
+                            velocity.z = *jump;
+                        }
                     }
-                    velocity.z -= *gravity * step;
+
                     camera.translation += *velocity * step;
-                    *grounded |= world.resolve(&mut camera.translation, velocity, BODY);
+                    let contacts = world.resolve(&mut camera.translation, velocity, BODY);
+                    *grounded |= contacts.grounded;
+                    contact = contacts.wall.or(contact);
                 }
+
+                if *grounded {
+                    *wall_time = WALL_RUN_TIME;
+                }
+                *wall = contact;
 
                 *velocity
             }
@@ -264,4 +316,76 @@ fn horizon(rot: Quat) -> Quat {
 fn keep_level(rot: Quat, speed: f32) -> Quat {
     let lean = (rot * Vec3::X).dot(Vec3::Z);
     rot * Quat::from_axis_angle(Vec3::Z, -lean * FRAC_PI_2 * speed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{camera::Camera, window::Input};
+    use std::time::Duration;
+
+    fn pillar() -> physics::Obb {
+        physics::Obb {
+            center: Vec3::new(0.0, 0.0, 1.35),
+            half: Vec3::new(0.5, 0.5, 1.35),
+            rotation: Quat::IDENTITY,
+        }
+    }
+
+    fn rig() -> (Control, Camera) {
+        let mut control = Control::default();
+        control.control = ControlMode::Walking;
+        let mut camera = Camera::default();
+        camera.translation = Vec3::new(0.84, 0.0, 2.0);
+        camera.rot = Quat::from_rotation_z(FRAC_PI_2);
+        (control, camera)
+    }
+
+    fn step(control: &mut Control, camera: &mut Camera, input: &Input, world: &physics::World) {
+        control.update(camera, input, Duration::from_secs_f32(1.0 / 60.0), world);
+    }
+
+    #[test]
+    fn wall_run_slows_fall_and_spends_time() {
+        let world = physics::World::new(0.0, [pillar()]);
+        let (mut control, mut camera) = rig();
+        let mut input = Input::default();
+        input.w = true;
+        for _ in 0..10 {
+            step(&mut control, &mut camera, &input, &world);
+        }
+        assert!(control.walking.wall.is_some());
+        assert!(control.walking.velocity.z > -WALL_SLIDE - 0.1);
+        assert!(control.walking.wall_time < WALL_RUN_TIME);
+    }
+
+    #[test]
+    fn climbing_raises_the_eye() {
+        let world = physics::World::new(0.0, [pillar()]);
+        let (mut control, mut camera) = rig();
+        let mut input = Input::default();
+        input.w = true;
+        input.r = true;
+        let start = camera.translation.z;
+        for _ in 0..10 {
+            step(&mut control, &mut camera, &input, &world);
+        }
+        assert!(control.walking.velocity.z > 0.0);
+        assert!(camera.translation.z > start);
+    }
+
+    #[test]
+    fn wall_jump_kicks_away_from_the_wall() {
+        let world = physics::World::new(0.0, [pillar()]);
+        let (mut control, mut camera) = rig();
+        let mut input = Input::default();
+        input.w = true;
+        for _ in 0..5 {
+            step(&mut control, &mut camera, &input, &world);
+        }
+        input.space = true;
+        step(&mut control, &mut camera, &input, &world);
+        assert!(control.walking.velocity.x > 1.0);
+        assert!(control.walking.velocity.z > 0.0);
+    }
 }
