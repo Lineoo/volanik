@@ -10,7 +10,7 @@ use crate::{
     cloud::CloudsUniform,
     cycle::Cycle,
     math::{
-        noise::{Noise, PinkNoise},
+        noise::{WhiteNoise, PinkNoise},
         smoothstep,
     },
     sound::{
@@ -197,7 +197,7 @@ struct Tone {
 }
 
 struct Voice {
-    noise: Noise,
+    noise: WhiteNoise,
     pink: PinkNoise,
     rumble: Svf,
     body: Svf,
@@ -208,7 +208,7 @@ struct Voice {
 impl Voice {
     fn new(seed: u32) -> Self {
         Self {
-            noise: Noise::new(seed),
+            noise: WhiteNoise::new(seed),
             pink: PinkNoise::default(),
             rumble: Svf::default(),
             body: Svf::default(),

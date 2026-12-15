@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-    math::{lpc, noise::Noise},
+    math::{lpc, noise::WhiteNoise},
     sound::{
         SoundPass,
         dsp::{Delay, Svf},
@@ -129,7 +129,7 @@ struct Tick {
 }
 
 struct Conductor {
-    rng: Noise,
+    rng: WhiteNoise,
     clock: f32,
     step: usize,
     started: bool,
@@ -142,7 +142,7 @@ struct Conductor {
 impl Conductor {
     fn new() -> Self {
         let mut this = Self {
-            rng: Noise::new(0x5eed_1a7e),
+            rng: WhiteNoise::new(0x5eed_1a7e),
             clock: 0.0,
             step: 0,
             started: false,

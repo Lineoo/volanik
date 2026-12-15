@@ -16,9 +16,9 @@ use crate::{
     building::BuildingSettings,
     camera::Camera,
     cloud::CloudsUniform,
-    control::{Control, ControlMode, Gliding, Walking},
+    control::{Control, ControlMode, Gliding, Walking, WalkingMode},
     cycle::Cycle,
-    hud::{HudMarker, HudSettings},
+    hud::HudSettings,
     remote::Remote,
     render::{Render, RenderKit},
     skybox::SkyboxUniform,
@@ -523,13 +523,11 @@ impl OverlayFrame<'_> {
                             let Walking {
                                 speed,
                                 gravity,
-                                jump,
-                                wall_jump,
+                                wall_speed,
+                                jump_speed,
                                 climb,
                                 velocity,
-                                grounded,
-                                wall_time,
-                                wall,
+                                mode,
                                 ..
                             } = &mut control.walking;
                             ui.small("控制模式：行走");
@@ -537,6 +535,14 @@ impl OverlayFrame<'_> {
                             ui.label("速度");
                             ui.add(
                                 DragValue::new(speed)
+                                    .speed(0.1)
+                                    .range(0.1..=100.0)
+                                    .suffix(" m/s"),
+                            );
+                            ui.end_row();
+                            ui.label("墙跑");
+                            ui.add(
+                                DragValue::new(wall_speed)
                                     .speed(0.1)
                                     .range(0.1..=100.0)
                                     .suffix(" m/s"),
@@ -552,15 +558,7 @@ impl OverlayFrame<'_> {
                             ui.end_row();
                             ui.label("跳跃");
                             ui.add(
-                                DragValue::new(jump)
-                                    .speed(0.1)
-                                    .range(0.0..=100.0)
-                                    .suffix(" m/s"),
-                            );
-                            ui.end_row();
-                            ui.label("墙跳");
-                            ui.add(
-                                DragValue::new(wall_jump)
+                                DragValue::new(jump_speed)
                                     .speed(0.1)
                                     .range(0.0..=100.0)
                                     .suffix(" m/s"),
@@ -577,15 +575,15 @@ impl OverlayFrame<'_> {
                             ui.label("当前速度");
                             ui.monospace(format!("{:.0} m/s", velocity.length()));
                             ui.end_row();
-                            ui.label("落地");
-                            ui.monospace(if *grounded { "是" } else { "否" });
-                            ui.end_row();
-                            ui.label("墙面");
-                            let wall_text = match wall {
-                                Some(_) => format!("是 {:.1}s", *wall_time),
-                                None => "否".to_owned(),
+                            ui.label("状态");
+                            match mode {
+                                WalkingMode::Air { .. } => ui.monospace("空中"),
+                                WalkingMode::Grounded { .. } => ui.monospace("落地"),
+                                WalkingMode::WallLeft { .. } => ui.monospace("左附"),
+                                WalkingMode::WallRight { .. } => ui.monospace("右附"),
+                                WalkingMode::WallFront { .. } => ui.monospace("爬墙"),
+                                WalkingMode::WallBack { .. } => ui.monospace("下滑"),
                             };
-                            ui.monospace(wall_text);
                             ui.end_row();
                         }
                     }
@@ -755,41 +753,7 @@ impl OverlayFrame<'_> {
                             .range(0.0..=1.0),
                     );
                     ui.end_row();
-
-                    ui.label("墙跳增益");
-                    ui.add(
-                        DragValue::new(&mut settings.kick_gain)
-                            .speed(0.01)
-                            .range(0.0..=2.0),
-                    );
-                    ui.end_row();
-
-                    ui.label("墙跳衰减");
-                    ui.add(
-                        DragValue::new(&mut settings.kick_tau)
-                            .speed(1e-3)
-                            .range(0.01..=2.0)
-                            .suffix(" s"),
-                    );
-                    ui.end_row();
                 });
-
-            Grid::new("hud_markers")
-                .num_columns(3)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
-                    ui.label("");
-                    ui.label("位置偏移");
-                    ui.label("尺寸");
-                    ui.end_row();
-                    for (name, marker) in [("左", &mut settings.left), ("右", &mut settings.right)]
-                    {
-                        ui.label(name);
-                        marker_ui(ui, marker);
-                        ui.end_row();
-                    }
-                });
-            ui.small("行走模式下贴墙时对应侧膨胀，墙跳触发一次脉冲");
         });
     }
 
@@ -922,39 +886,6 @@ impl OverlayFrame<'_> {
             }
         });
     }
-}
-
-fn marker_ui(ui: &mut Ui, marker: &mut HudMarker) {
-    ui.horizontal(|ui| {
-        ui.add(
-            DragValue::new(&mut marker.offset.x)
-                .speed(0.1)
-                .prefix("X ")
-                .suffix(" m"),
-        );
-        ui.add(
-            DragValue::new(&mut marker.offset.y)
-                .speed(0.1)
-                .prefix("Y ")
-                .suffix(" m"),
-        );
-    });
-    ui.horizontal(|ui| {
-        ui.add(
-            DragValue::new(&mut marker.size.x)
-                .speed(0.1)
-                .range(0.01..=100.0)
-                .prefix("X ")
-                .suffix(" m"),
-        );
-        ui.add(
-            DragValue::new(&mut marker.size.y)
-                .speed(0.1)
-                .range(0.01..=100.0)
-                .prefix("Y ")
-                .suffix(" m"),
-        );
-    });
 }
 
 fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {

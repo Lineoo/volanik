@@ -132,9 +132,9 @@ pub fn vnoise3(p: Vec3, seed: u32) -> f32 {
 
 // stated noise, usually for audio
 
-pub struct Noise(u32);
+pub struct WhiteNoise(u32);
 
-impl Noise {
+impl WhiteNoise {
     pub fn new(seed: u32) -> Self {
         Self(seed.max(1))
     }

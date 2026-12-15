@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use crate::math::{lpc, noise::Noise};
+use crate::math::{lpc, noise::WhiteNoise};
 
 /// Topology-preserving state-variable filter (Cytomic form).
 #[derive(Default)]
@@ -97,7 +97,7 @@ impl Delay {
 
 /// Two-octave smoothed random signal in `[-1, 1]`.
 pub struct Drift {
-    rng: Noise,
+    rng: WhiteNoise,
     fast: f32,
     fast_target: f32,
     fast_timer: f32,
@@ -109,7 +109,7 @@ pub struct Drift {
 impl Drift {
     pub fn new(seed: u32) -> Self {
         Self {
-            rng: Noise::new(seed),
+            rng: WhiteNoise::new(seed),
             fast: 0.0,
             fast_target: 0.0,
             fast_timer: 0.0,

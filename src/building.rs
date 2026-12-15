@@ -5,7 +5,11 @@ use wgpu::*;
 
 use crate::{
     material::Material,
-    math::{self, noise, shape::Obb},
+    math::{
+        self,
+        noise::{self, WhiteNoise},
+        shape::Obb,
+    },
     mesh::{self, Geometry, Mesh},
     render::RenderKit,
     shaders::Shaders,
@@ -13,7 +17,7 @@ use crate::{
 };
 
 const TEXTURE_SIZE: u32 = 512;
-const TEXTURE_WORLD_SIZE: f32 = 900.0;
+const TEXTURE_WORLD_SIZE: f32 = 100.0;
 const MAX_PILLARS: u32 = 2048;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -175,7 +179,7 @@ impl Pillar {
 }
 
 fn scatter(settings: &BuildingSettings) -> Vec<Pillar> {
-    let mut rng = Rng::new(settings.seed.to_bits() ^ 0x9e37_79b9);
+    let mut rng = WhiteNoise::new(settings.seed.to_bits() ^ 0x9e37_79b9);
     let randomness = settings.randomness.clamp(0.0, 1.0);
     let count = settings.count.min(MAX_PILLARS);
     let mut pillars = Vec::with_capacity(count as usize);
@@ -317,21 +321,4 @@ fn concrete(size: u32) -> Vec<u8> {
     }
 
     pixels
-}
-
-struct Rng(u32);
-
-impl Rng {
-    fn new(seed: u32) -> Self {
-        Self(seed.max(1))
-    }
-
-    fn next(&mut self) -> f32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        (x >> 8) as f32 / 16_777_216.0
-    }
 }

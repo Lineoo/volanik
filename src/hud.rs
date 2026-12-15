@@ -12,7 +12,7 @@ use wgpu::*;
 
 use crate::{
     camera::Camera,
-    control::{Control, ControlMode},
+    control::{Control, WalkingMode},
     math::lpc,
     render::RenderKit,
     shaders::Shaders,
@@ -30,25 +30,8 @@ pub struct HudSettings {
     pub spacing: f32,
     pub follow_tau: f32,
     pub wall_gain: f32,
-    pub kick_gain: f32,
-    pub kick_tau: f32,
-    pub left: HudMarker,
-    pub right: HudMarker,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct HudMarker {
-    pub offset: Vec2,
-    pub size: Vec2,
-}
-
-impl Default for HudMarker {
-    fn default() -> Self {
-        Self {
-            offset: Vec2::ZERO,
-            size: Vec2::new(2.0, 7.0),
-        }
-    }
+    pub climb_gain: f32,
+    pub marker_size: Vec2,
 }
 
 impl Default for HudSettings {
@@ -59,11 +42,9 @@ impl Default for HudSettings {
             distance: 30.0,
             spacing: 80.0,
             follow_tau: 0.06,
-            wall_gain: 0.18,
-            kick_gain: 0.5,
-            kick_tau: 0.16,
-            left: HudMarker::default(),
-            right: HudMarker::default(),
+            wall_gain: 0.60,
+            climb_gain: 20.0,
+            marker_size: Vec2::new(2.0, 7.0),
         }
     }
 }
@@ -83,7 +64,7 @@ pub struct Hud {
     yaw: f32,
     pitch: f32,
     contact: f32,
-    kick: [f32; MARKER_COUNT],
+    lift: f32,
     wall_jumps: u32,
     initialized: bool,
 }
@@ -116,8 +97,8 @@ impl Hud {
             }; MARKER_COUNT * QUAD_VERTICES],
             yaw: 0.0,
             pitch: 0.0,
+            lift: 0.0,
             contact: 0.0,
-            kick: [0.0; MARKER_COUNT],
             wall_jumps: 0,
             initialized: false,
         }
@@ -142,52 +123,43 @@ impl Hud {
         } else {
             self.yaw = yaw;
             self.pitch = pitch;
-            self.wall_jumps = control.walking.wall_jumps;
+            self.wall_jumps = 0;
             self.initialized = true;
         }
 
         let rotation = level_rotation(self.yaw, self.pitch);
         let right = rotation * Vec3::X;
         let up = rotation * Vec3::Y;
-        let forward = rotation * Vec3::NEG_Z;
+        let front = rotation * Vec3::NEG_Z;
 
-        let wall = match control.control {
-            ControlMode::Walking => control.walking.wall,
-            _ => None,
+        let contact = match control.walking.mode {
+            WalkingMode::WallLeft { .. } => -1.0,
+            WalkingMode::WallRight { .. } => 1.0,
+            _ => 0.0,
         };
-        let contact = wall.map_or(0.0, |normal| (-normal).dot(right).clamp(-1.0, 1.0));
+
+        let lift = match control.walking.mode {
+            WalkingMode::WallFront { .. } => 1.0,
+            WalkingMode::WallBack { .. } => -1.0,
+            _ => 0.0,
+        };
+
         self.contact += (contact - self.contact) * lpc(dt, 0.06);
+        self.lift += (lift - self.lift) * lpc(dt, 0.06);
 
-        if control.walking.wall_jumps != self.wall_jumps {
-            self.wall_jumps = control.walking.wall_jumps;
-            let side = (-control.walking.wall_jump_normal).dot(right);
-            if side > 0.0 {
-                self.kick[1] = 1.0;
-            } else if side < 0.0 {
-                self.kick[0] = 1.0;
-            }
-        }
-        let decay = (-dt / settings.kick_tau.max(1.0e-3)).exp();
-        self.kick[0] *= decay;
-        self.kick[1] *= decay;
+        let origin = camera.translation + front * settings.distance;
+        let lm = (
+            Vec3::new(-settings.spacing * 0.5, settings.climb_gain * self.lift, 0.0),
+            1.0 - settings.wall_gain * self.contact,
+        );
+        let rm = (
+            Vec3::new(settings.spacing * 0.5, settings.climb_gain * self.lift, 0.0),
+            1.0 + settings.wall_gain * self.contact,
+        );
 
-        let origin = camera.translation + forward * settings.distance.max(camera.near + 1.0);
-        let markers = [
-            (
-                -settings.spacing * 0.5,
-                &settings.left,
-                1.0 - settings.wall_gain * self.contact + settings.kick_gain * self.kick[0],
-            ),
-            (
-                settings.spacing * 0.5,
-                &settings.right,
-                1.0 + settings.wall_gain * self.contact + settings.kick_gain * self.kick[1],
-            ),
-        ];
-
-        for (index, (side, marker, scale)) in markers.into_iter().enumerate() {
-            let center = origin + right * (side + marker.offset.x) + up * marker.offset.y;
-            let half = marker.size * 0.5 * scale.max(0.01);
+        for (index, (offset, scale)) in [lm, rm].into_iter().enumerate() {
+            let center = origin + rotation * offset;
+            let half = settings.marker_size * scale * 0.5;
             let corners = [
                 center - right * half.x - up * half.y,
                 center + right * half.x - up * half.y,

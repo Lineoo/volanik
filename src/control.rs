@@ -1,11 +1,11 @@
 use std::{f32::consts::*, time::Duration};
 
-use glam::{DVec2, EulerRot, Quat, Vec3};
+use glam::{DVec2, EulerRot, Mat3, Quat, Vec3};
 
 use crate::{
     camera::Camera,
     math::{lpc, shape::Capsule},
-    physics,
+    physics::Physics,
     window::Input,
 };
 
@@ -14,10 +14,6 @@ const LIFT_ZERO: f32 = 0.4;
 const LIFT_SLOPE: f32 = 4.0;
 const LIFT_LIMIT: f32 = 1.5;
 const INDUCED_DRAG: f32 = 0.1;
-const WALL_RUN_TIME: f32 = 1.5;
-const WALL_RUN_GRAVITY: f32 = 0.25;
-const WALL_SLIDE: f32 = 1.0;
-const WALL_STICK: f32 = 0.5;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Control {
@@ -61,22 +57,33 @@ pub struct Gliding {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Walking {
     pub speed: f32,
+    pub wall_speed: f32,
+    pub climb_speed: f32,
     pub gravity: f32,
-    pub jump: f32,
-    pub wall_jump: f32,
+    pub jump_speed: f32,
+    pub wall_jump_speed: Vec3,
+    pub air_recover: f32,
+    pub grab_vel: f32,
     pub climb: f32,
+    // runtime
     pub velocity: Vec3,
-    pub grounded: bool,
     pub jump_held: bool,
-    pub wall_time: f32,
-    pub wall: Option<Vec3>,
-    pub wall_jumps: u32,
-    pub wall_jump_normal: Vec3,
+    pub mode: WalkingMode,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub enum WalkingMode {
+    Air { add: Vec3, auth: f32 },
+    Grounded { normal: Vec3 },
+    WallLeft { normal: Vec3 },
+    WallRight { normal: Vec3 },
+    WallFront { normal: Vec3 },
+    WallBack { normal: Vec3 },
 }
 
 impl Default for Floating {
     fn default() -> Self {
-        Self { speed: 1000.0 }
+        Self { speed: 100.0 }
     }
 }
 
@@ -95,18 +102,21 @@ impl Default for Gliding {
 impl Default for Walking {
     fn default() -> Self {
         Self {
-            speed: 1.5,
+            speed: 6.0,
+            wall_speed: 8.0,
+            climb_speed: 0.2,
             gravity: 9.81,
-            jump: 3.5,
-            wall_jump: 4.5,
+            jump_speed: 3.5,
+            wall_jump_speed: Vec3::new(6.0, 4.5, 0.0),
+            air_recover: 0.3,
+            grab_vel: 1.0,
             climb: 2.5,
             velocity: Vec3::ZERO,
-            grounded: false,
             jump_held: false,
-            wall_time: WALL_RUN_TIME,
-            wall: None,
-            wall_jumps: 0,
-            wall_jump_normal: Vec3::ZERO,
+            mode: WalkingMode::Air {
+                add: Vec3::ZERO,
+                auth: 0.0,
+            },
         }
     }
 }
@@ -162,7 +172,7 @@ impl Control {
         camera: &mut Camera,
         input: &Input,
         dt: Duration,
-        world: &physics::Physics,
+        physics: &Physics,
     ) -> Vec3 {
         let scalar = |x: bool| if x { 1f32 } else { 0f32 };
         let dir = Vec3::new(
@@ -227,92 +237,162 @@ impl Control {
                 *momentum
             }
             ControlMode::Walking => {
-                let Walking {
-                    jump_held,
-                    speed,
-                    gravity,
-                    jump,
-                    wall_jump,
-                    climb,
-                    velocity,
-                    grounded,
-                    wall_time,
-                    wall,
-                    wall_jumps,
-                    wall_jump_normal,
-                } = &mut self.walking;
                 camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
                 camera.rot = keep_level(camera.rot, self.camera_level_speed);
 
+                // plane move
+                match self.walking.mode {
+                    WalkingMode::Air { add, auth } => {
+                        let wish_dir = horizon(camera.rot) * dir.with_y(0.0);
+                        let wish_vel = wish_dir * self.walking.speed * (1.0 - auth) + add * auth;
+                        let vert_vel = self.walking.velocity.z - self.walking.gravity * dt;
+                        self.walking.velocity = wish_vel.with_z(vert_vel);
+                    }
+                    WalkingMode::Grounded { normal } => {
+                        let left = (normal).cross(horizon(camera.rot) * Vec3::NEG_Z);
+                        let front = (left).cross(normal);
+                        let wish_dir = Mat3::from_cols(-left, Vec3::ZERO, -front) * dir;
+                        let wish_vel =
+                            wish_dir * self.walking.speed - normal * self.walking.grab_vel;
+                        self.walking.velocity = wish_vel;
+                    }
+                    WalkingMode::WallLeft { normal } => {
+                        let back = (normal).cross(Vec3::Z);
+                        let up = (back).cross(normal);
+                        let wish_dir = Mat3::from_cols(normal, up, back) * dir;
+                        let wish_vel =
+                            wish_dir * self.walking.wall_speed - normal * self.walking.grab_vel;
+                        self.walking.velocity = wish_vel;
+                    }
+                    WalkingMode::WallRight { normal } => {
+                        let front = (normal).cross(Vec3::Z);
+                        let up = (front).cross(normal);
+                        let wish_dir = Mat3::from_cols(-normal, up, -front) * dir;
+                        let wish_vel =
+                            wish_dir * self.walking.wall_speed - normal * self.walking.grab_vel;
+                        self.walking.velocity = wish_vel;
+                    }
+                    WalkingMode::WallFront { normal } => {
+                        let left = normal.cross(Vec3::Z);
+                        let up = left.cross(normal);
+                        let wish_dir = Mat3::from_cols(-left, Vec3::ZERO, -up) * dir;
+                        let wish_vel =
+                            wish_dir * self.walking.wall_speed - normal * self.walking.grab_vel;
+                        self.walking.velocity = wish_vel;
+                    }
+                    WalkingMode::WallBack { normal } => {
+                        let right = normal.cross(Vec3::Z);
+                        let up = right.cross(normal);
+                        let wish_dir = Mat3::from_cols(right, Vec3::ZERO, up) * dir;
+                        let wish_vel =
+                            wish_dir * self.walking.wall_speed - normal * self.walking.grab_vel;
+                        self.walking.velocity = wish_vel;
+                    }
+                }
+
                 let jump_pressed = input.space || input.pad_jump;
-                let jumped = jump_pressed && !*jump_held;
-                *jump_held = jump_pressed;
+                let just_jumped = jump_pressed && !self.walking.jump_held;
+                self.walking.jump_held = jump_pressed;
 
-                let wish_dir = dir.with_y(0.0).normalize_or_zero();
-                let wish = horizon(camera.rot) * wish_dir * *speed;
-                let climb_intent = dir.y.clamp(0.0, 1.0);
-
-                let standing = *grounded;
-                let attached = (*wall).map(|n| n.with_z(0.0).normalize_or_zero());
-                let normal = attached.unwrap_or(Vec3::ZERO);
-                let pressing = wish.dot(normal) < -0.05;
-                let climbing = pressing && climb_intent > 0.0 && !standing;
-                let running = pressing && !climbing && !standing && *wall_time > 0.0;
-                let kick = jumped && !standing && normal.length_squared() > 0.0;
-
-                if kick {
-                    velocity.x = normal.x * *wall_jump;
-                    velocity.y = normal.y * *wall_jump;
-                    velocity.z = *jump;
-                    *wall_jumps = wall_jumps.wrapping_add(1);
-                    *wall_jump_normal = normal;
-                } else if climbing {
-                    let tangent = wish - normal * wish.dot(normal);
-                    velocity.x = tangent.x - normal.x * WALL_STICK;
-                    velocity.y = tangent.y - normal.y * WALL_STICK;
-                    velocity.z = *climb * climb_intent;
-                } else if running {
-                    let tangent = wish - normal * wish.dot(normal);
-                    velocity.x = tangent.x - normal.x * WALL_STICK;
-                    velocity.y = tangent.y - normal.y * WALL_STICK;
-                    velocity.z = (velocity.z - *gravity * dt * WALL_RUN_GRAVITY).max(-WALL_SLIDE);
-                    *wall_time = (*wall_time - dt).max(0.0);
-                } else {
-                    velocity.x = wish.x;
-                    velocity.y = wish.y;
-                    velocity.z -= *gravity * dt;
-                    if jumped && standing {
-                        velocity.z = *jump;
+                // jump
+                match just_jumped.then_some(self.walking.mode) {
+                    Some(WalkingMode::Air { .. }) => {
+                        // cannot jump
                     }
+                    Some(WalkingMode::Grounded { normal }) => {
+                        self.walking.velocity = normal * self.walking.jump_speed;
+                        self.walking.mode = WalkingMode::Air {
+                            add: Vec3::ZERO,
+                            auth: 0.0,
+                        };
+                    }
+                    Some(WalkingMode::WallLeft { normal }) => {
+                        let back = (normal).cross(Vec3::Z);
+                        let up = (back).cross(normal);
+                        let mat = Mat3::from_cols(normal, up, back);
+                        let add = mat * self.walking.wall_jump_speed
+                            + self.walking.velocity.project_onto(-back);
+                        self.walking.velocity = add;
+                        self.walking.mode = WalkingMode::Air { add, auth: 1.0 };
+                    }
+                    Some(WalkingMode::WallRight { normal }) => {
+                        let front = (normal).cross(Vec3::Z);
+                        let up = (front).cross(normal);
+                        let mat = Mat3::from_cols(normal, up, -front);
+                        let add = mat * self.walking.wall_jump_speed
+                            + self.walking.velocity.project_onto(front);
+                        self.walking.velocity = add;
+                        self.walking.mode = WalkingMode::Air { add, auth: 1.0 };
+                    }
+                    Some(WalkingMode::WallFront { normal }) => {
+                        let left = normal.cross(Vec3::Z);
+                        let up = left.cross(normal);
+                        let mat = Mat3::from_cols(normal, up, Vec3::ZERO);
+                        let add = mat * self.walking.wall_jump_speed;
+                        self.walking.velocity = add;
+                        self.walking.mode = WalkingMode::Air { add, auth: 1.0 };
+                    }
+                    Some(WalkingMode::WallBack { normal }) => {
+                        let right = normal.cross(Vec3::Z);
+                        let up = right.cross(normal);
+                        let mat = Mat3::from_cols(normal, up, Vec3::ZERO);
+                        let add = mat * self.walking.wall_jump_speed;
+                        self.walking.velocity = add;
+                        self.walking.mode = WalkingMode::Air { add, auth: 1.0 };
+                    }
+                    None => {}
                 }
 
-                let body = Capsule {
-                    center: camera.translation - Vec3::Z * 0.600,
-                    radius: 0.35,
-                    half: 0.675,
-                };
-                let motion = world.sweep(body, *velocity * dt);
+                // TODO sweep sematic
+                let motion = physics.sweep(self.body(camera), self.walking.velocity * dt);
                 camera.translation += motion.translation;
-                *grounded = false;
-                let mut contact = None;
+
                 for &normal in &motion.normals {
-                    *grounded |= normal.z > 0.5;
-                    let into = velocity.dot(normal);
-                    if normal.z.abs() < 0.5 && contact.is_none_or(|(_, best)| into < best) {
-                        contact = Some((normal, into));
-                    }
-                    if into < 0.0 {
-                        *velocity -= normal * into;
+                    if normal.dot(horizon(camera.rot) * Vec3::Z) > 0.1 {
+                        self.walking.mode = WalkingMode::WallFront { normal }
+                    } else if normal.dot(horizon(camera.rot) * Vec3::NEG_Z) > 0.1 {
+                        self.walking.mode = WalkingMode::WallBack { normal }
                     }
                 }
-                *wall = contact.map(|(normal, _)| normal);
 
-                if *grounded {
-                    *wall_time = WALL_RUN_TIME;
+                for &normal in &motion.normals {
+                    if normal.dot(horizon(camera.rot) * Vec3::X) > 0.8 {
+                        self.walking.mode = WalkingMode::WallLeft { normal }
+                    } else if normal.dot(horizon(camera.rot) * Vec3::NEG_X) > 0.8 {
+                        self.walking.mode = WalkingMode::WallRight { normal }
+                    }
                 }
 
-                *velocity
+                for &normal in &motion.normals {
+                    if normal.z > 0.5 {
+                        self.walking.mode = WalkingMode::Grounded { normal };
+                    }
+                }
+
+                if motion.normals.is_empty() {
+                    if let WalkingMode::Air { add, auth } = self.walking.mode {
+                        self.walking.mode = WalkingMode::Air {
+                            add,
+                            auth: auth * (1.0 - lpc(dt, self.walking.air_recover)),
+                        }
+                    } else {
+                        self.walking.mode = WalkingMode::Air {
+                            add: Vec3::ZERO,
+                            auth: 0.0,
+                        }
+                    }
+                }
+
+                self.walking.velocity
             }
+        }
+    }
+
+    fn body(&self, camera: &Camera) -> Capsule {
+        Capsule {
+            center: camera.translation - Vec3::Z * 0.600,
+            radius: 0.35,
+            half: 0.675,
         }
     }
 }
