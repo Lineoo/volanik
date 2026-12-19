@@ -699,7 +699,7 @@ impl OverlayFrame<'_> {
             let mut enabled = clouds.enabled > 0.5;
             ui.checkbox(&mut enabled, "启用");
             clouds.enabled = if enabled { 1.0 } else { 0.0 };
-            Grid::new("terrain_settings")
+            Grid::new("clouds")
                 .num_columns(2)
                 .spacing([8.0, 4.0])
                 .show(ui, |ui| {
@@ -714,31 +714,67 @@ impl OverlayFrame<'_> {
                     ui.add(DragValue::new(&mut clouds.taa).speed(0.01).range(0.0..=1.0));
                     ui.end_row();
 
+                    ui.label("覆盖");
+                    ui.add(
+                        DragValue::new(&mut clouds.coverage)
+                            .speed(1e-3)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
                     ui.label("密度");
                     ui.add(
                         DragValue::new(&mut clouds.density)
-                            .speed(1e-3)
-                            .range(0.0..=1.8),
+                            .speed(1e-4)
+                            .range(0.0..=0.01),
+                    );
+                    ui.end_row();
+
+                    ui.label("反照率");
+                    ui.add(
+                        DragValue::new(&mut clouds.albedo)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("细节");
+                    ui.add(
+                        DragValue::new(&mut clouds.detail)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
                     );
                     ui.end_row();
 
                     ui.label("边缘");
                     ui.add(
                         DragValue::new(&mut clouds.edge)
-                            .speed(1e-3)
-                            .range(0.0..=1.8),
+                            .speed(0.01)
+                            .range(0.0..=0.5),
                     );
                     ui.end_row();
 
+                    ui.label("云底");
+                    ui.add(
+                        DragValue::new(&mut clouds.base)
+                            .speed(100)
+                            .range(0.0..=30e3),
+                    );
+                    ui.end_row();
+
+                    ui.label("云顶");
+                    ui.add(DragValue::new(&mut clouds.top).speed(100).range(0.0..=60e3));
+                    ui.end_row();
+
                     ui.label("步数");
-                    ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(1..=256));
+                    ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(1..=128));
                     ui.end_row();
 
                     ui.label("距离");
                     ui.add(
                         DragValue::new(&mut clouds.dist)
                             .speed(0.1e3)
-                            .range(0.1e3..=100e3),
+                            .range(1e3..=100e3),
                     );
                     ui.end_row();
 
@@ -750,15 +786,7 @@ impl OverlayFrame<'_> {
                     );
                     ui.end_row();
 
-                    ui.label("散射");
-                    ui.add(DragValue::new(&mut clouds.scatter).speed(1e-3).range(0.0..=1e3));
-                    ui.end_row();
-
-                    ui.label("吸收");
-                    ui.add(DragValue::new(&mut clouds.absorb).speed(1e-3).range(0.0..=1e3));
-                    ui.end_row();
-
-                    ui.label("IOR 前瓣");
+                    ui.label("前瓣");
                     ui.add(
                         DragValue::new(&mut clouds.ior)
                             .speed(0.05)
@@ -766,7 +794,7 @@ impl OverlayFrame<'_> {
                     );
                     ui.end_row();
 
-                    ui.label("IOR 后瓣");
+                    ui.label("后瓣");
                     ui.add(
                         DragValue::new(&mut clouds.dual)
                             .speed(0.05)
@@ -798,7 +826,7 @@ impl OverlayFrame<'_> {
                     ui.add(
                         DragValue::new(&mut clouds.light_step)
                             .speed(0.1)
-                            .range(1..=64),
+                            .range(1..=32),
                     );
                     ui.end_row();
 
@@ -806,15 +834,7 @@ impl OverlayFrame<'_> {
                     ui.add(
                         DragValue::new(&mut clouds.light_dist)
                             .speed(0.1e3)
-                            .range(0.1e3..=100e3),
-                    );
-                    ui.end_row();
-
-                    ui.label("大气步数");
-                    ui.add(
-                        DragValue::new(&mut clouds.atmos_step)
-                            .speed(0.1)
-                            .range(1..=4),
+                            .range(0.1e3..=30e3),
                     );
                     ui.end_row();
 

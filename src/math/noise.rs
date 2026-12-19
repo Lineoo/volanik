@@ -12,7 +12,7 @@ pub fn hash12s(x: i32, y: i32, seed: u32) -> f32 {
     (h & 0x00ff_ffff) as f32 / 16_777_215.0
 }
 
-pub fn hash13s(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+fn hash13u(x: i32, y: i32, z: i32, seed: u32) -> u32 {
     let mut h = (x as u32)
         .wrapping_mul(0x8da6b343)
         .wrapping_add((y as u32).wrapping_mul(0xd8163841))
@@ -23,7 +23,11 @@ pub fn hash13s(x: i32, y: i32, z: i32, seed: u32) -> f32 {
     h ^= h >> 15;
     h = h.wrapping_mul(0x846ca68b);
     h ^= h >> 16;
-    (h & 0x00ff_ffff) as f32 / 0x00ff_ffff as f32
+    h
+}
+
+pub fn hash13s(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+    (hash13u(x, y, z, seed) & 0x00ff_ffff) as f32 / 0x00ff_ffff as f32
 }
 
 /// Tileable Worley F1 distance in cell units.
@@ -62,6 +66,92 @@ pub fn fbm_vnoise2c(p: Vec2, cells: u32, octaves: u32, seed: u32) -> f32 {
         frequency *= 2.0;
     }
     sum / norm
+}
+
+/// Gradient for the classic 3D Perlin noise.
+fn grad3(h: u32, x: f32, y: f32, z: f32) -> f32 {
+    let h = h & 15;
+    let u = if h < 8 { x } else { y };
+    let v = if h < 4 {
+        y
+    } else if h == 12 || h == 14 {
+        x
+    } else {
+        z
+    };
+    (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { v } else { -v })
+}
+
+/// Tileable 3D Perlin noise, roughly in [-1, 1]. `p` is normalized to the unit cube.
+fn pnoise3c(p: Vec3, cells: u32, seed: u32) -> f32 {
+    let scaled = p * cells as f32;
+    let cell = scaled.floor().as_ivec3();
+    let f = scaled - scaled.floor();
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let period = IVec3::splat(cells as i32);
+    let sample = |offset: IVec3| {
+        let v = (cell + offset).rem_euclid(period);
+        let d = f - offset.as_vec3();
+        grad3(hash13u(v.x, v.y, v.z, seed), d.x, d.y, d.z)
+    };
+
+    let n000 = sample(IVec3::new(0, 0, 0));
+    let n100 = sample(IVec3::new(1, 0, 0));
+    let n010 = sample(IVec3::new(0, 1, 0));
+    let n110 = sample(IVec3::new(1, 1, 0));
+    let n001 = sample(IVec3::new(0, 0, 1));
+    let n101 = sample(IVec3::new(1, 0, 1));
+    let n011 = sample(IVec3::new(0, 1, 1));
+    let n111 = sample(IVec3::new(1, 1, 1));
+    let x00 = n000 + (n100 - n000) * u.x;
+    let x10 = n010 + (n110 - n010) * u.x;
+    let x01 = n001 + (n101 - n001) * u.x;
+    let x11 = n011 + (n111 - n011) * u.x;
+    let y0 = x00 + (x10 - x00) * u.y;
+    let y1 = x01 + (x11 - x01) * u.y;
+    y0 + (y1 - y0) * u.z
+}
+
+/// Tileable 3D fractal Perlin noise. `p` is normalized to the unit cube.
+pub fn fbm_pnoise3c(p: Vec3, cells: u32, octaves: u32, seed: u32) -> f32 {
+    let mut amplitude = 0.5;
+    let mut frequency = 1.0;
+    let mut sum = 0.0;
+    let mut norm = 0.0;
+    for octave in 0..octaves {
+        let period = (cells as f32 * frequency) as u32;
+        sum += pnoise3c(p, period, seed.wrapping_add(octave)) * amplitude;
+        norm += amplitude;
+        amplitude *= 0.5;
+        frequency *= 2.0;
+    }
+    sum / norm
+}
+
+/// Tileable 3D Worley F1 distance in cell units. `p` is normalized to the unit cube.
+pub fn worley3c(p: Vec3, cells: u32, seed: u32) -> f32 {
+    let scaled = p * cells as f32;
+    let base = scaled.floor();
+    let local = scaled - base;
+    let cell = base.as_ivec3();
+    let period = IVec3::splat(cells as i32);
+    let mut closest = f32::MAX;
+    for dz in -1..=1 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let offset = IVec3::new(dx, dy, dz);
+                let wrapped = (cell + offset).rem_euclid(period);
+                let jitter = Vec3::new(
+                    hash13s(wrapped.x, wrapped.y, wrapped.z, seed),
+                    hash13s(wrapped.x, wrapped.y, wrapped.z, seed ^ 0x9e37_79b9),
+                    hash13s(wrapped.x, wrapped.y, wrapped.z, seed ^ 0x85eb_ca6b),
+                );
+                let d = offset.as_vec3() + jitter - local;
+                closest = closest.min(d.length_squared());
+            }
+        }
+    }
+    closest.sqrt()
 }
 
 /// Tileable 3D value noise. `p` is normalized to the unit cube.
