@@ -58,12 +58,13 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     var hit_dist = 1e9;
     let s_low = spherical_intersect_bi(p, dir, 3e3);
     let s_high = spherical_intersect_bi(p, dir, 80e3);
-    var s = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
+    let s_nearest = max(select(s_high.x, s_low.y, s_low.x < 0.0), 0.0);
+    let s_farthest = max(select(s_high.y, s_low.x, s_low.x > 0.0), 0.0);
+    var s = s_nearest;
+    let st = min(s_farthest, clouds.dist);
     if s > 300e3 { return Fragment(vec4f(0), 1.0); }
-    let sigma = clouds.scatter + clouds.absorb;
-    let albedo = clouds.scatter / sigma;
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
-    let interval = mix(0.5, hash13(dir * 213.7 + fract(world.time * 10.0)), clouds.random);
+    let interval = mix(0.5, hash13(dir * 213.7 + fract(world.time * 62.1)), clouds.random);
 
     var phases: array<f32, 4>;
     for (var k = 0; k < 4; k++) {
@@ -71,19 +72,16 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     }
 
     for (var i = 0; i < clouds.step; i++) {
-        let ds = clouds.dist * f32((i + 1) * (i + 1)) / noum;
+        let ds = st * f32((i + 1) * (i + 1)) / noum;
         let p_cloud = p + dir * (s + ds * interval);
         let density = cloud_density(p_cloud);
         if density <= 0.0 {
             s += ds;
             continue;
         }
-        if hit_dist > 1e8 {
-            hit_dist = s + ds * interval;
-        }
 
         var dens_sun = 0.0;
-        var s_sun = clouds.light_dist / f32(clouds.light_step) * hash13(dir * 632.2);
+        var s_sun = clouds.light_dist / f32(clouds.light_step) * hash13(dir * 632.2 + fract(world.time * 41.7));
         for (var j = 0; j < clouds.light_step; j++) {
             let p_sun = p_cloud + dir_sun * s_sun;
             let ds_sun = clouds.light_dist / f32(clouds.light_step);
@@ -98,18 +96,17 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
             dens_atmos += atmos_density(p_atmos, atmos) * ds_atmos;
         }
 
-        let trans_atmos = exp(-atmos.beta_ray * dens_atmos);
-        let sun = atmos.irradiation * trans_atmos;
-        let occl = fma(-sigma, dens, -sigma * dens_sun);
+        let sun = atmos.irradiation * exp(-atmos.beta_ray * dens_atmos);
+        let occl = fma(-clouds.sigma, dens, -clouds.sigma * dens_sun);
 
         // Sub-octave scattering orders: each order sees a fraction of the
         // extinction, a flatter phase lobe and a reduced light optical depth.
         var weight = 1.0;
         var a = 1.0;
         for (var k = 0; k < 4; k++) {
-            let tram = exp(-sigma * a * density * ds);
+            let tram = exp(-clouds.sigma * a * density * ds);
             let trans = exp(occl * a);
-            let lamp = (1.0 - tram) * trans * albedo * weight;
+            let lamp = (1.0 - tram) * trans * clouds.albedo * weight;
             color += sun * phases[k] * lamp;
             weight *= a;
             a *= clouds.atten;
@@ -118,18 +115,24 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
 
         dens += density * ds;
         s += ds;
+
+        // TODO use scene depth texture for real depth
+        hit_dist = s;
     }
 
-    let transmission = exp(-(clouds.absorb + clouds.scatter) * dens);
+    // return Fragment(vec4f(dens * 1e-3, 0.5, 0.5, 1.0), 0.0);
+    // return Fragment(vec4f(color, 1.0), 0.0);
+
+    let transmission = exp(-clouds.sigma * dens);
     let a = 1 - transmission;
 
     // let air = atmos_scatter(p, dir, s, dir_sun, 4, 2, atmos);
     // let transmittance = exp(-atmos.beta_ray * air.a * atmos.fog);
     // color = mix(air.rgb * atmos.fog, color, transmittance);
 
-    let air = atmos_scatter(p, dir, s, dir_sun, 4, 2, atmos);
-    let transmittance = exp(-atmos.beta_ray * air.a * atmos.fog);
-    color = color * transmittance + air.rgb * atmos.fog * a;
+    // let air = atmos_scatter(p, dir, s, dir_sun, 4, 2, atmos);
+    // let transmittance = exp(-atmos.beta_ray * air.a * atmos.fog);
+    // color = color * transmittance + air.rgb * atmos.fog * a;
 
     let hit = world.local_to_ndc * world.world_to_local * vec4f(p + dir * hit_dist, 1.0);
     return Fragment(vec4f(color, a), hit.z / hit.w);

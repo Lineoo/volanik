@@ -714,7 +714,7 @@ impl OverlayFrame<'_> {
                     ui.add(DragValue::new(&mut clouds.taa).speed(0.01).range(0.0..=1.0));
                     ui.end_row();
 
-                    ui.label("密度");
+                    ui.label("覆盖");
                     ui.add(
                         DragValue::new(&mut clouds.density)
                             .speed(1e-3)
@@ -731,14 +731,14 @@ impl OverlayFrame<'_> {
                     ui.end_row();
 
                     ui.label("步数");
-                    ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(1..=256));
+                    ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(1..=1024));
                     ui.end_row();
 
                     ui.label("距离");
                     ui.add(
                         DragValue::new(&mut clouds.dist)
                             .speed(0.1e3)
-                            .range(0.1e3..=100e3),
+                            .range(0.0..=1e9),
                     );
                     ui.end_row();
 
@@ -750,12 +750,16 @@ impl OverlayFrame<'_> {
                     );
                     ui.end_row();
 
-                    ui.label("散射");
-                    ui.add(DragValue::new(&mut clouds.scatter).speed(1e-3).range(0.0..=1e3));
+                    ui.label("反照率");
+                    ui.add(Slider::new(&mut clouds.albedo, 0.0..=1.0));
                     ui.end_row();
 
-                    ui.label("吸收");
-                    ui.add(DragValue::new(&mut clouds.absorb).speed(1e-3).range(0.0..=1e3));
+                    ui.label("消光");
+                    ui.add(
+                        DragValue::new(&mut clouds.sigma)
+                            .speed(0.01e-3)
+                            .range(0.0..=1e3),
+                    );
                     ui.end_row();
 
                     ui.label("IOR 前瓣");
