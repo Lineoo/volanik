@@ -730,6 +730,14 @@ impl OverlayFrame<'_> {
                     );
                     ui.end_row();
 
+                    ui.label("细节");
+                    ui.add(
+                        DragValue::new(&mut clouds.detail)
+                            .speed(1e-3)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
                     ui.label("步数");
                     ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(1..=1024));
                     ui.end_row();

@@ -6,7 +6,7 @@ use wgpu::*;
 use crate::{
     camera::Camera,
     material::Volume,
-    math::noise::fbm_vnoise3c,
+    math::noise::{fbm_pnoise3c, fbm_vnoise3c, fbm_worley3c},
     render::{RenderFrame, RenderKit},
     shaders::Shaders,
     world::World,
@@ -14,7 +14,6 @@ use crate::{
 
 const INTERMEDIATE_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const NOISE_SIZE: u32 = 64;
-const NOISE_PERIOD: u32 = 8;
 
 pub struct Cloud {
     pipeline: RenderPipeline,
@@ -64,7 +63,8 @@ pub struct CloudsUniform {
     pub lobe: f32,
     pub octave: i32,
     pub atten: f32,
-    pub _pad: [f32; 2],
+    pub detail: f32,
+    pub _pad: f32,
 }
 
 impl Default for CloudsUniform {
@@ -90,7 +90,8 @@ impl Default for CloudsUniform {
             lobe: 0.25,
             octave: 3,
             atten: 0.04,
-            _pad: [0.0; 2],
+            detail: 0.3,
+            _pad: 0.0,
         }
     }
 }
@@ -664,15 +665,22 @@ fn radical_inverse(mut index: u32, base: u32) -> f32 {
 }
 
 fn noise_data() -> Vec<u8> {
-    let mut data = vec![0u8; (NOISE_SIZE * NOISE_SIZE * NOISE_SIZE) as usize];
+    let mut data = vec![0u8; (NOISE_SIZE * NOISE_SIZE * NOISE_SIZE * 4) as usize];
     for z in 0..NOISE_SIZE {
         for y in 0..NOISE_SIZE {
             for x in 0..NOISE_SIZE {
                 let p =
                     Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) / NOISE_SIZE as f32;
-                let value = fbm_vnoise3c(p, NOISE_PERIOD, 4, 0).clamp(0.0, 1.0);
-                data[((z * NOISE_SIZE + y) * NOISE_SIZE + x) as usize] =
-                    (value * 255.0).round() as u8;
+                let perlin = (fbm_pnoise3c(p, 4, 4, 0x51ed_270b) * 0.5 + 0.5).clamp(0.0, 1.0);
+                let low = fbm_worley3c(p, 4, 3, 0x1b87_3593);
+                let high = fbm_worley3c(p, 8, 3, 0x2c1b_3c6d);
+                let weather = fbm_vnoise3c(p, 1, 3, 0x6c8e_9cf5).clamp(0.0, 1.0);
+                let shape = (perlin + (1.0 - perlin) * low).clamp(0.0, 1.0);
+                let index = ((z * NOISE_SIZE + y) * NOISE_SIZE + x) as usize * 4;
+                data[index] = (shape * 255.0).round() as u8;
+                data[index + 1] = (low * 255.0).round() as u8;
+                data[index + 2] = (high * 255.0).round() as u8;
+                data[index + 3] = (weather * 255.0).round() as u8;
             }
         }
     }

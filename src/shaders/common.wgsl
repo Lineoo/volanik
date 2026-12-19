@@ -61,6 +61,7 @@ struct Clouds {
     lobe: f32,
     octave: i32,
     atten: f32,
+    detail: f32,
 }
 
 const E                 : f32 = 2.71828182845904523536028747135266250;

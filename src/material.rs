@@ -160,7 +160,7 @@ pub struct Volume {
 
 impl Volume {
     pub fn new(device: &Device, queue: &Queue, label: &str, size: u32, data: &[u8]) -> Self {
-        assert_eq!(data.len(), (size * size * size) as usize);
+        assert_eq!(data.len(), (size * size * size * 4) as usize);
 
         let texture = device.create_texture(&TextureDescriptor {
             label: Some(label),
@@ -172,7 +172,7 @@ impl Volume {
             mip_level_count: 1,
             sample_count: 1,
             dimension: TextureDimension::D3,
-            format: TextureFormat::R8Unorm,
+            format: TextureFormat::Rgba8Unorm,
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -186,7 +186,7 @@ impl Volume {
             data,
             TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(size),
+                bytes_per_row: Some(size * 4),
                 rows_per_image: Some(size),
             },
             Extent3d {

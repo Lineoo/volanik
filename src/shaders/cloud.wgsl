@@ -25,7 +25,7 @@ struct Runtime {
 @group(2) @binding(0) var noise_texture: texture_3d<f32>;
 @group(2) @binding(1) var noise_sampler: sampler;
 
-// Matches NOISE_PERIOD in cloud.rs.
+// Noise texture coordinate scale.
 const NOISE_PERIOD: f32 = 8.0;
 
 @vertex
@@ -155,9 +155,13 @@ fn cloud_density(p: vec3f) -> f32 {
     let height = spherical_height(p);
     let mask = smoothstep(3e3, 10e3, height) * (1 - smoothstep(20e3, 80e3, height));
     if mask < 1e-3 { return 0.0; }
-    let gate = 1 - clouds.density;
     let q = (p + clouds.noise_offset) * clouds.noise_scale / NOISE_PERIOD;
-    let value = (textureSampleLevel(noise_texture, noise_sampler, q, 0.0).x * 0.5 + 0.5) * mask;
-    // return step(gate, value);
-    return smoothstep(gate - clouds.edge, gate + clouds.edge, value);
+    let base = textureSampleLevel(noise_texture, noise_sampler, q, 0.0);
+    let gate = 1 - clouds.density * (0.5 + base.a);
+    let density = smoothstep(gate - clouds.edge, gate + clouds.edge, base.r * mask);
+    if density <= 0.0 { return 0.0; }
+    let detail = textureSampleLevel(noise_texture, noise_sampler, q * 8.0, 0.0);
+    let fine = detail.g * 0.6 + detail.b * 0.4;
+    let erode = clouds.detail * (1.0 - fine);
+    return saturate((density - erode) / max(1.0 - erode, 1e-3));
 }

@@ -156,6 +156,22 @@ pub fn worley3c(p: Vec3, cells: u32, seed: u32) -> f32 {
     closest.sqrt()
 }
 
+/// Tileable 3D fractal Worley noise. `p` is normalized to the unit cube.
+pub fn fbm_worley3c(p: Vec3, cells: u32, octaves: u32, seed: u32) -> f32 {
+    let mut amplitude = 0.625;
+    let mut period = cells;
+    let mut sum = 0.0;
+    let mut norm = 0.0;
+    for octave in 0..octaves {
+        let distance = 1.0 - worley3c(p, period, seed.wrapping_add(octave));
+        sum += distance.clamp(0.0, 1.0) * amplitude;
+        norm += amplitude;
+        amplitude *= 0.5;
+        period *= 2;
+    }
+    sum / norm
+}
+
 /// Tileable 3D value noise. `p` is normalized to the unit cube.
 pub fn vnoise3c(p: Vec3, cells: u32, seed: u32) -> f32 {
     let scaled = p * cells as f32;
