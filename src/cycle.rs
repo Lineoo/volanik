@@ -1,23 +1,23 @@
-use std::{f32::consts::TAU, time::Duration};
+use std::{f64::consts::TAU, time::Duration};
 
 use glam::Vec3;
 
 use crate::window::Input;
 
-const DEFAULT_PERIOD: f32 = 86_400.0;
+const DEFAULT_PERIOD: f64 = 86_400.0;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cycle {
-    pub phase: f32,
-    pub period: f32,
+    pub time: f64,
+    pub period: f64,
     pub paused: bool,
-    pub speed: f32,
+    pub speed: f64,
 }
 
 impl Default for Cycle {
     fn default() -> Self {
         Self {
-            phase: 0.25,
+            time: 0.25 * DEFAULT_PERIOD,
             period: DEFAULT_PERIOD,
             paused: false,
             speed: 1.0,
@@ -26,34 +26,36 @@ impl Default for Cycle {
 }
 
 impl Cycle {
-    pub fn update(&mut self, input: &Input, dt: Duration) {
-        let dt = dt.as_secs_f32();
+    pub fn update(&mut self, input: &Input, real_dt: Duration) -> f64 {
+        let real_dt = real_dt.as_secs_f64();
+        let mut cycle_dt = 0.0;
+        if !self.paused {
+            cycle_dt += real_dt * self.speed;
+        }
         if input.x || input.day > 0.5 {
-            self.phase += dt * 100.0 / self.period();
+            cycle_dt += real_dt * 100.0;
         }
         if input.z || input.day < -0.5 {
-            self.phase -= dt * 100.0 / self.period();
+            cycle_dt -= real_dt * 100.0;
         }
-        if !self.paused {
-            self.phase += dt * self.speed / self.period();
-        }
-        self.phase = self.phase.rem_euclid(1.0);
+        self.time += cycle_dt;
+        cycle_dt
     }
 
     pub fn sun_dir(&self) -> Vec3 {
-        let angle = self.phase.rem_euclid(1.0) * TAU;
-        Vec3::new(angle.cos(), 0.0, angle.sin())
+        let angle = self.phase() * TAU;
+        Vec3::new(angle.sin() as f32, 0.0, -angle.cos() as f32)
     }
 
     pub fn daylight(&self) -> f32 {
         self.sun_dir().z
     }
 
-    pub fn clock(&self) -> f64 {
-        ((self.phase.rem_euclid(1.0) + 0.25) % 1.0) as f64 * self.period() as f64
+    pub fn phase(&self) -> f64 {
+        (self.time).rem_euclid(self.period) / self.period
     }
 
-    fn period(&self) -> f32 {
-        self.period.max(1.0)
+    pub fn set_phase(&mut self, phase: f64) {
+        self.time = self.time - (self.time).rem_euclid(self.period) + phase * self.period;
     }
 }

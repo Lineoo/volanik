@@ -1,4 +1,4 @@
-use std::{mem::size_of, time::Duration};
+use std::mem::size_of;
 
 use glam::{Mat4, Vec2, Vec3, Vec3A};
 use wgpu::*;
@@ -491,8 +491,8 @@ impl Targets {
 }
 
 impl CloudsUniform {
-    pub fn update(&mut self, dt: Duration) {
-        self.noise_offset.x += dt.as_secs_f32() * 100.0;
+    pub fn update(&mut self, dt: f64) {
+        self.noise_offset.x += dt as f32 * 100.0;
     }
 }
 

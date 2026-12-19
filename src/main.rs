@@ -150,8 +150,8 @@ impl Volanik {
             dt,
         );
 
-        self.state.cycle.update(input, dt);
-        self.state.clouds_uniform.update(dt);
+        let gdt = self.state.cycle.update(input, dt);
+        self.state.clouds_uniform.update(gdt);
         self.state.wind_settings.update(
             &self.state.cycle,
             &self.state.camera,

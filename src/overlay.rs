@@ -1064,10 +1064,16 @@ impl OverlayFrame<'_> {
 fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {
     ui.horizontal(|ui| {
         ui.label("时刻");
-        ui.monospace(format_time(cycle.clock()));
+        ui.monospace(format_time(cycle.time));
     });
     ui.spacing_mut().slider_width = 280.0;
-    ui.add(Slider::new(&mut cycle.phase, 0.0..=1.0).show_value(false));
+    let mut cycle_phase = cycle.phase();
+    ui.add(
+        Slider::new(&mut cycle_phase, 0.0..=0.9999)
+            .show_value(false)
+            .clamping(SliderClamping::Edits),
+    );
+    cycle.set_phase(cycle_phase);
 
     ui.horizontal(|ui| {
         ui.checkbox(&mut cycle.paused, "冻结时间");
@@ -1079,20 +1085,6 @@ fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {
                 .range(0.1..=10.0)
                 .suffix("×"),
         );
-        ui.separator();
-        ui.label("周期");
-        let mut hours = cycle.period / 3600.0;
-        if ui
-            .add(
-                DragValue::new(&mut hours)
-                    .speed(0.5)
-                    .range(0.1..=1_000.0)
-                    .suffix(" h"),
-            )
-            .changed()
-        {
-            cycle.period = hours * 3600.0;
-        }
     });
     ui.small("Z / X 手动拨动时间");
 }
