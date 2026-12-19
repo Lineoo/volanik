@@ -10,7 +10,7 @@ use crate::{
     cloud::CloudsUniform,
     cycle::Cycle,
     math::{
-        noise::{PinkNoise, WhiteNoise},
+        noise::{WhiteNoise, PinkNoise},
         smoothstep,
     },
     sound::{
@@ -70,7 +70,7 @@ impl WindSettings {
         self.altitude = camera.translation.z;
         self.daylight = daylight;
         self.cloud = if clouds.enabled > 0.5 {
-            clouds.coverage
+            clouds.density
         } else {
             0.0
         };

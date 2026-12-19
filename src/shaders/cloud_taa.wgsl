@@ -6,7 +6,6 @@ struct Runtime {
     prev_jitter: vec2f,
     taa: f32,
     history_valid: f32,
-    frame: f32,
 }
 
 @group(0) @binding(0) var<uniform> runtime: Runtime;
@@ -61,8 +60,8 @@ fn fs_taa(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
 
     let ndc = (pos.xy / vec2f(dims)) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
-    let wp = runtime.local_to_world * runtime.ndc_to_local
-        * vec4f(ndc + runtime.jitter, cdist, 1.0);
+    let ray = camera_ray(ndc + runtime.jitter, runtime.ndc_to_local, runtime.local_to_world);
+    let wp = runtime.local_to_world * runtime.ndc_to_local * vec4f(ndc, cdist, 1.0);
     let clip = runtime.prev_world_to_ndc * wp;
     if clip.w <= 0.0 {
         return cur;
@@ -74,16 +73,7 @@ fn fs_taa(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         return cur;
     }
 
-    var low = cur;
-    var high = cur;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let sample = fetch_color(current_color, coord + vec2i(x, y));
-            low = min(low, sample);
-            high = max(high, sample);
-        }
-    }
-    let history = clamp(bilinear_color(history_color, uv_prev * vec2f(dims)), low, high);
+    let history = bilinear_color(history_color, uv_prev * vec2f(dims));
     return mix(cur, history, runtime.taa);
 }
 

@@ -6,7 +6,7 @@ use wgpu::*;
 use crate::{
     camera::Camera,
     material::Volume,
-    math::noise::{fbm_pnoise3c, fbm_vnoise3c, worley3c},
+    math::noise::fbm_vnoise3c,
     render::{RenderFrame, RenderKit},
     shaders::Shaders,
     world::World,
@@ -14,6 +14,7 @@ use crate::{
 
 const INTERMEDIATE_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const NOISE_SIZE: u32 = 64;
+const NOISE_PERIOD: u32 = 8;
 
 pub struct Cloud {
     pipeline: RenderPipeline,
@@ -46,54 +47,50 @@ pub struct CloudsUniform {
     pub noise_scale: Vec3A,
     pub noise_offset: Vec3A,
     pub density: f32,
-    pub albedo: f32,
-    pub coverage: f32,
-    pub detail: f32,
-    pub edge: f32,
-    pub dist: f32,
     pub step: i32,
+    pub dist: f32,
+    pub scatter: f32,
+    pub absorb: f32,
+    pub ior: f32,
     pub light_step: i32,
     pub light_dist: f32,
-    pub base: f32,
-    pub top: f32,
-    pub ior: f32,
-    pub dual: f32,
-    pub lobe: f32,
-    pub octave: i32,
-    pub atten: f32,
+    pub atmos_step: i32,
+    pub edge: f32,
     pub random: f32,
     pub enabled: f32,
     pub taa: f32,
     pub resolution: f32,
-    pub _pad: [f32; 4],
+    pub dual: f32,
+    pub lobe: f32,
+    pub octave: i32,
+    pub atten: f32,
+    pub _pad: [f32; 2],
 }
 
 impl Default for CloudsUniform {
     fn default() -> Self {
         CloudsUniform {
-            noise_scale: Vec3A::new(4e-5, 4e-5, 1.2e-4),
+            noise_scale: Vec3A::new(0.06e-3, 0.06e-3, 0.12e-3),
             noise_offset: Vec3A::ZERO,
-            density: 5e-3,
-            albedo: 0.9,
-            coverage: 0.18,
-            detail: 0.6,
-            edge: 0.03,
-            dist: 50e3,
-            step: 48,
-            light_step: 6,
-            light_dist: 3e3,
-            base: 4e3,
-            top: 12e3,
-            ior: 0.8,
-            dual: -0.2,
-            lobe: 0.25,
-            octave: 4,
-            atten: 0.7,
+            density: 0.22,
+            step: 12,
+            dist: 67.3e3,
+            scatter: 10e-3,
+            absorb: 1e-3,
+            ior: 0.35,
+            light_step: 4,
+            light_dist: 2e3,
+            atmos_step: 2,
+            edge: 0.020,
             random: 1.0,
             enabled: 1.0,
-            taa: 0.9,
+            taa: 0.95,
             resolution: 0.5,
-            _pad: [0.0; 4],
+            dual: -0.2,
+            lobe: 0.25,
+            octave: 3,
+            atten: 0.4,
+            _pad: [0.0; 2],
         }
     }
 }
@@ -108,8 +105,7 @@ struct Runtime {
     prev_jitter: Vec2,
     taa: f32,
     history_valid: f32,
-    frame: f32,
-    _pad: f32,
+    _pad: [f32; 2],
 }
 
 struct Targets {
@@ -256,9 +252,8 @@ impl Cloud {
 
         let aspect = kit.aspect_ratio();
         let world_to_ndc = camera.local_to_ndc(aspect) * camera.world_to_local();
-        let enabled = clouds.enabled > 0.5;
-        let temporal = enabled && clouds.taa > 0.0;
-        let jitter = if temporal {
+        let enabled = clouds.enabled > 0.5 && clouds.taa > 0.0 && self.valid;
+        let jitter = if enabled {
             let (x, y) = (
                 radical_inverse(self.frame % 16 + 1, 2),
                 radical_inverse(self.frame % 16 + 1, 3),
@@ -278,17 +273,16 @@ impl Cloud {
             jitter,
             prev_jitter: self.prev_jitter,
             taa: clouds.taa,
-            history_valid: if temporal && self.valid { 1.0 } else { 0.0 },
-            frame: self.frame as f32,
-            _pad: 0.0,
+            history_valid: if enabled { 1.0 } else { 0.0 },
+            _pad: [0.0; 2],
         };
         kit.queue
             .write_buffer(&self.runtime, 0, bytemuck::bytes_of(&runtime));
 
         self.prev = world_to_ndc;
         self.prev_jitter = jitter;
-        self.enabled = enabled;
-        self.valid = enabled;
+        self.enabled = clouds.enabled > 0.5;
+        self.valid = self.enabled && clouds.taa > 0.0;
         self.parity ^= 1;
         self.frame = self.frame.wrapping_add(1);
     }
@@ -670,39 +664,17 @@ fn radical_inverse(mut index: u32, base: u32) -> f32 {
 }
 
 fn noise_data() -> Vec<u8> {
-    let mut data = vec![0u8; (NOISE_SIZE * NOISE_SIZE * NOISE_SIZE * 4) as usize];
+    let mut data = vec![0u8; (NOISE_SIZE * NOISE_SIZE * NOISE_SIZE) as usize];
     for z in 0..NOISE_SIZE {
         for y in 0..NOISE_SIZE {
             for x in 0..NOISE_SIZE {
                 let p =
                     Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) / NOISE_SIZE as f32;
-                let perlin = (fbm_pnoise3c(p, 4, 4, 0x51ed_270b) * 0.5 + 0.5).clamp(0.0, 1.0);
-                let low = worley_fbm(p, 4, 0x1b87_3593);
-                let high = worley_fbm(p, 8, 0x2c1b_3c6d);
-                let weather = fbm_vnoise3c(p, 3, 3, 0x6c8e_9cf5).clamp(0.0, 1.0);
-                let perlin_worley = (perlin + (1.0 - perlin) * low).clamp(0.0, 1.0);
-                let index = ((z * NOISE_SIZE + y) * NOISE_SIZE + x) as usize * 4;
-                data[index] = (perlin_worley * 255.0).round() as u8;
-                data[index + 1] = (low * 255.0).round() as u8;
-                data[index + 2] = (high * 255.0).round() as u8;
-                data[index + 3] = (weather * 255.0).round() as u8;
+                let value = fbm_vnoise3c(p, NOISE_PERIOD, 4, 0).clamp(0.0, 1.0);
+                data[((z * NOISE_SIZE + y) * NOISE_SIZE + x) as usize] =
+                    (value * 255.0).round() as u8;
             }
         }
     }
     data
-}
-
-fn worley_fbm(p: Vec3, cells: u32, seed: u32) -> f32 {
-    let mut amplitude = 0.625;
-    let mut period = cells;
-    let mut sum = 0.0;
-    let mut norm = 0.0;
-    for octave in 0..3 {
-        let distance = 1.0 - worley3c(p, period, seed.wrapping_add(octave));
-        sum += distance.clamp(0.0, 1.0) * amplitude;
-        norm += amplitude;
-        amplitude *= 0.5;
-        period *= 2;
-    }
-    sum / norm
 }
