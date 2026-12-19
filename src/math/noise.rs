@@ -1,4 +1,4 @@
-use glam::{IVec2, Mat3, Vec2, Vec3};
+use glam::{IVec2, IVec3, Mat3, Vec2, Vec3};
 
 pub fn hash12s(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x8da6_b343)
@@ -57,6 +57,52 @@ pub fn fbm_vnoise2c(p: Vec2, cells: u32, octaves: u32, seed: u32) -> f32 {
     for octave in 0..octaves {
         let period = (cells as f32 * frequency) as u32;
         sum += vnoise2c(p, period, seed.wrapping_add(octave)) * amplitude;
+        norm += amplitude;
+        amplitude *= 0.5;
+        frequency *= 2.0;
+    }
+    sum / norm
+}
+
+/// Tileable 3D value noise. `p` is normalized to the unit cube.
+pub fn vnoise3c(p: Vec3, cells: u32, seed: u32) -> f32 {
+    let scaled = p * cells as f32;
+    let base = scaled.floor();
+    let local = scaled - base;
+    let u = local * local * (3.0 - 2.0 * local);
+    let cell = base.as_ivec3();
+    let period = IVec3::splat(cells as i32);
+    let sample = |offset: IVec3| {
+        let v = (cell + offset).rem_euclid(period);
+        hash13s(v.x, v.y, v.z, seed)
+    };
+    let n000 = sample(IVec3::new(0, 0, 0));
+    let n100 = sample(IVec3::new(1, 0, 0));
+    let n010 = sample(IVec3::new(0, 1, 0));
+    let n110 = sample(IVec3::new(1, 1, 0));
+    let n001 = sample(IVec3::new(0, 0, 1));
+    let n101 = sample(IVec3::new(1, 0, 1));
+    let n011 = sample(IVec3::new(0, 1, 1));
+    let n111 = sample(IVec3::new(1, 1, 1));
+
+    let x00 = n000 + (n100 - n000) * u.x;
+    let x10 = n010 + (n110 - n010) * u.x;
+    let x01 = n001 + (n101 - n001) * u.x;
+    let x11 = n011 + (n111 - n011) * u.x;
+    let y0 = x00 + (x10 - x00) * u.y;
+    let y1 = x01 + (x11 - x01) * u.y;
+    y0 + (y1 - y0) * u.z
+}
+
+/// Tileable 3D fractal value noise. `p` is normalized to the unit cube.
+pub fn fbm_vnoise3c(p: Vec3, cells: u32, octaves: u32, seed: u32) -> f32 {
+    let mut amplitude = 0.5;
+    let mut frequency = 1.0;
+    let mut sum = 0.0;
+    let mut norm = 0.0;
+    for octave in 0..octaves {
+        let period = (cells as f32 * frequency) as u32;
+        sum += vnoise3c(p, period, seed.wrapping_add(octave)) * amplitude;
         norm += amplitude;
         amplitude *= 0.5;
         frequency *= 2.0;

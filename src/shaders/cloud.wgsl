@@ -22,6 +22,11 @@ struct Runtime {
 @group(0) @binding(1) var<uniform> clouds: Clouds;
 @group(0) @binding(2) var<uniform> atmos: Skybox;
 @group(1) @binding(0) var<uniform> runtime: Runtime;
+@group(2) @binding(0) var noise_texture: texture_3d<f32>;
+@group(2) @binding(1) var noise_sampler: sampler;
+
+// Matches NOISE_PERIOD in cloud.rs.
+const NOISE_PERIOD: f32 = 8.0;
 
 @vertex
 fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
@@ -59,11 +64,21 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     let albedo = clouds.scatter / sigma;
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
     let interval = mix(0.5, hash13(dir * 213.7 + fract(world.time * 10.0)), clouds.random);
+
+    var phases: array<f32, 4>;
+    for (var k = 0; k < 4; k++) {
+        phases[k] = cloud_phase(cos_sun, exp2(-f32(k)));
+    }
+
     for (var i = 0; i < clouds.step; i++) {
         let ds = clouds.dist * f32((i + 1) * (i + 1)) / noum;
         let p_cloud = p + dir * (s + ds * interval);
         let density = cloud_density(p_cloud);
-        if hit_dist > 1e8 && density > 0.0 {
+        if density <= 0.0 {
+            s += ds;
+            continue;
+        }
+        if hit_dist > 1e8 {
             hit_dist = s + ds * interval;
         }
 
@@ -78,7 +93,7 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
 
         var dens_atmos = 0.0;
         let ds_atmos = spherical_intersect(p_cloud, dir_sun, atmos.radius) / f32(clouds.atmos_step);
-        for (var j = 0; j < clouds.light_step; j++) {
+        for (var j = 0; j < clouds.atmos_step; j++) {
             let p_atmos = p_cloud + dir_sun * ds_atmos * f32(j);
             dens_atmos += atmos_density(p_atmos, atmos) * ds_atmos;
         }
@@ -89,20 +104,16 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
 
         // Sub-octave scattering orders: each order sees a fraction of the
         // extinction, a flatter phase lobe and a reduced light optical depth.
-        var phase = cloud_phase(cos_sun, 1.0);
         var weight = 1.0;
         var a = 1.0;
-        var f = 0.5;
         for (var k = 0; k < 4; k++) {
             let tram = exp(-sigma * a * density * ds);
             let trans = exp(occl * a);
             let lamp = (1.0 - tram) * trans * albedo * weight;
-            color += sun * phase * lamp;
+            color += sun * phases[k] * lamp;
             weight *= a;
             a *= clouds.atten;
             if (k + 1 >= clouds.octave) { break; }
-            f *= 0.5;
-            phase = cloud_phase(cos_sun, f);
         }
 
         dens += density * ds;
@@ -142,7 +153,8 @@ fn cloud_density(p: vec3f) -> f32 {
     let mask = smoothstep(3e3, 10e3, height) * (1 - smoothstep(20e3, 80e3, height));
     if mask < 1e-3 { return 0.0; }
     let gate = 1 - clouds.density;
-    let value = (fbm4_vnoise3((p + clouds.noise_offset) * clouds.noise_scale) * 0.5 + 0.5) * mask;
+    let q = (p + clouds.noise_offset) * clouds.noise_scale / NOISE_PERIOD;
+    let value = (textureSampleLevel(noise_texture, noise_sampler, q, 0.0).x * 0.5 + 0.5) * mask;
     // return step(gate, value);
     return smoothstep(gate - clouds.edge, gate + clouds.edge, value);
 }

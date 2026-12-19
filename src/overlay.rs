@@ -696,7 +696,168 @@ impl OverlayFrame<'_> {
     pub fn clouds(&mut self, clouds: &mut CloudsUniform) {
         self.ui.separator();
         CollapsingHeader::new("体积云").show(self.ui, |ui| {
-            clouds_ui(ui, clouds);
+            let mut enabled = clouds.enabled > 0.5;
+            ui.checkbox(&mut enabled, "启用");
+            clouds.enabled = if enabled { 1.0 } else { 0.0 };
+            Grid::new("terrain_settings")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("半分辨率");
+                    let mut half = clouds.resolution < 0.75;
+                    if ui.checkbox(&mut half, "").changed() {
+                        clouds.resolution = if half { 0.5 } else { 1.0 };
+                    }
+                    ui.end_row();
+
+                    ui.label("TAA");
+                    ui.add(DragValue::new(&mut clouds.taa).speed(0.01).range(0.0..=1.0));
+                    ui.end_row();
+
+                    ui.label("密度");
+                    ui.add(
+                        DragValue::new(&mut clouds.density)
+                            .speed(1e-3)
+                            .range(0.0..=1.8),
+                    );
+                    ui.end_row();
+
+                    ui.label("边缘");
+                    ui.add(
+                        DragValue::new(&mut clouds.edge)
+                            .speed(1e-3)
+                            .range(0.0..=1.8),
+                    );
+                    ui.end_row();
+
+                    ui.label("步数");
+                    ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(1..=256));
+                    ui.end_row();
+
+                    ui.label("距离");
+                    ui.add(
+                        DragValue::new(&mut clouds.dist)
+                            .speed(0.1e3)
+                            .range(0.1e3..=100e3),
+                    );
+                    ui.end_row();
+
+                    ui.label("随机化");
+                    ui.add(
+                        DragValue::new(&mut clouds.random)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("散射");
+                    ui.add(DragValue::new(&mut clouds.scatter).speed(1e-3).range(0.0..=1e3));
+                    ui.end_row();
+
+                    ui.label("吸收");
+                    ui.add(DragValue::new(&mut clouds.absorb).speed(1e-3).range(0.0..=1e3));
+                    ui.end_row();
+
+                    ui.label("IOR 前瓣");
+                    ui.add(
+                        DragValue::new(&mut clouds.ior)
+                            .speed(0.05)
+                            .range(-1.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("IOR 后瓣");
+                    ui.add(
+                        DragValue::new(&mut clouds.dual)
+                            .speed(0.05)
+                            .range(-1.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("瓣混合");
+                    ui.add(
+                        DragValue::new(&mut clouds.lobe)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("散射阶数");
+                    ui.add(DragValue::new(&mut clouds.octave).speed(0.1).range(1..=4));
+                    ui.end_row();
+
+                    ui.label("阶衰减");
+                    ui.add(
+                        DragValue::new(&mut clouds.atten)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
+                    );
+                    ui.end_row();
+
+                    ui.label("光照步数");
+                    ui.add(
+                        DragValue::new(&mut clouds.light_step)
+                            .speed(0.1)
+                            .range(1..=64),
+                    );
+                    ui.end_row();
+
+                    ui.label("光照距离");
+                    ui.add(
+                        DragValue::new(&mut clouds.light_dist)
+                            .speed(0.1e3)
+                            .range(0.1e3..=100e3),
+                    );
+                    ui.end_row();
+
+                    ui.label("大气步数");
+                    ui.add(
+                        DragValue::new(&mut clouds.atmos_step)
+                            .speed(0.1)
+                            .range(1..=4),
+                    );
+                    ui.end_row();
+
+                    ui.label("偏移");
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            DragValue::new(&mut clouds.noise_offset.x)
+                                .speed(100)
+                                .prefix("X "),
+                        );
+                        ui.add(
+                            DragValue::new(&mut clouds.noise_offset.y)
+                                .speed(100)
+                                .prefix("Y "),
+                        );
+                        ui.add(
+                            DragValue::new(&mut clouds.noise_offset.z)
+                                .speed(100)
+                                .prefix("Z "),
+                        );
+                    });
+                    ui.end_row();
+
+                    ui.label("缩放");
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            DragValue::new(&mut clouds.noise_scale.x)
+                                .speed(1e-5)
+                                .prefix("X "),
+                        );
+                        ui.add(
+                            DragValue::new(&mut clouds.noise_scale.y)
+                                .speed(1e-5)
+                                .prefix("Y "),
+                        );
+                        ui.add(
+                            DragValue::new(&mut clouds.noise_scale.z)
+                                .speed(1e-5)
+                                .prefix("Z "),
+                        );
+                    });
+                    ui.end_row();
+                });
         });
     }
 
@@ -922,179 +1083,6 @@ fn cycle_ui(ui: &mut Ui, cycle: &mut Cycle) {
         }
     });
     ui.small("Z / X 手动拨动时间");
-}
-
-fn clouds_ui(ui: &mut Ui, clouds: &mut CloudsUniform) {
-    let mut enabled = clouds.enabled > 0.5;
-    ui.checkbox(&mut enabled, "启用");
-    clouds.enabled = if enabled { 1.0 } else { 0.0 };
-    Grid::new("terrain_settings")
-        .num_columns(2)
-        .spacing([8.0, 4.0])
-        .show(ui, |ui| {
-            ui.label("半分辨率");
-            let mut half = clouds.resolution < 0.75;
-            if ui.checkbox(&mut half, "").changed() {
-                clouds.resolution = if half { 0.5 } else { 1.0 };
-            }
-            ui.end_row();
-
-            ui.label("TAA");
-            ui.add(DragValue::new(&mut clouds.taa).speed(0.01).range(0.0..=1.0));
-            ui.end_row();
-
-            ui.label("密度");
-            ui.add(
-                DragValue::new(&mut clouds.density)
-                    .speed(0.01)
-                    .range(0.0..=1.0),
-            );
-            ui.end_row();
-
-            ui.label("边缘");
-            ui.add(
-                DragValue::new(&mut clouds.edge)
-                    .speed(0.001)
-                    .range(0.0..=0.1),
-            );
-            ui.end_row();
-
-            ui.label("步数");
-            ui.add(DragValue::new(&mut clouds.step).speed(0.1).range(4..=64));
-            ui.end_row();
-
-            ui.label("距离");
-            ui.add(
-                DragValue::new(&mut clouds.dist)
-                    .speed(0.1e3)
-                    .range(0.1e3..=100e3),
-            );
-            ui.end_row();
-
-            ui.label("随机化");
-            ui.add(
-                DragValue::new(&mut clouds.random)
-                    .speed(0.01)
-                    .range(0.0..=1.0),
-            );
-            ui.end_row();
-
-            ui.label("散射");
-            ui.add(
-                DragValue::new(&mut clouds.scatter)
-                    .speed(1e-3)
-                    .range(0e-3..=100e-3),
-            );
-            ui.end_row();
-
-            ui.label("吸收");
-            ui.add(
-                DragValue::new(&mut clouds.absorb)
-                    .speed(1e-3)
-                    .range(0e-3..=100e-3),
-            );
-            ui.end_row();
-
-            ui.label("IOR 前瓣");
-            ui.add(
-                DragValue::new(&mut clouds.ior)
-                    .speed(0.05)
-                    .range(-1.0..=1.0),
-            );
-            ui.end_row();
-
-            ui.label("IOR 后瓣");
-            ui.add(
-                DragValue::new(&mut clouds.dual)
-                    .speed(0.05)
-                    .range(-1.0..=1.0),
-            );
-            ui.end_row();
-
-            ui.label("瓣混合");
-            ui.add(
-                DragValue::new(&mut clouds.lobe)
-                    .speed(0.01)
-                    .range(0.0..=1.0),
-            );
-            ui.end_row();
-
-            ui.label("散射阶数");
-            ui.add(DragValue::new(&mut clouds.octave).speed(0.1).range(1..=4));
-            ui.end_row();
-
-            ui.label("阶衰减");
-            ui.add(
-                DragValue::new(&mut clouds.atten)
-                    .speed(0.01)
-                    .range(0.0..=1.0),
-            );
-            ui.end_row();
-
-            ui.label("光照步数");
-            ui.add(
-                DragValue::new(&mut clouds.light_step)
-                    .speed(0.1)
-                    .range(4..=64),
-            );
-            ui.end_row();
-
-            ui.label("光照距离");
-            ui.add(
-                DragValue::new(&mut clouds.light_dist)
-                    .speed(0.1e3)
-                    .range(0.1e3..=100e3),
-            );
-            ui.end_row();
-
-            ui.label("大气步数");
-            ui.add(
-                DragValue::new(&mut clouds.atmos_step)
-                    .speed(0.1)
-                    .range(1..=4),
-            );
-            ui.end_row();
-
-            ui.label("偏移");
-            ui.horizontal(|ui| {
-                ui.add(
-                    DragValue::new(&mut clouds.noise_offset.x)
-                        .speed(100)
-                        .prefix("X "),
-                );
-                ui.add(
-                    DragValue::new(&mut clouds.noise_offset.y)
-                        .speed(100)
-                        .prefix("Y "),
-                );
-                ui.add(
-                    DragValue::new(&mut clouds.noise_offset.z)
-                        .speed(100)
-                        .prefix("Z "),
-                );
-            });
-            ui.end_row();
-
-            ui.label("缩放");
-            ui.horizontal(|ui| {
-                ui.add(
-                    DragValue::new(&mut clouds.noise_scale.x)
-                        .speed(1e-5)
-                        .prefix("X "),
-                );
-                ui.add(
-                    DragValue::new(&mut clouds.noise_scale.y)
-                        .speed(1e-5)
-                        .prefix("Y "),
-                );
-                ui.add(
-                    DragValue::new(&mut clouds.noise_scale.z)
-                        .speed(1e-5)
-                        .prefix("Z "),
-                );
-            });
-            ui.end_row();
-        });
 }
 
 fn building_ui(ui: &mut Ui, settings: &mut BuildingSettings) {

@@ -1,16 +1,20 @@
 use std::{mem::size_of, time::Duration};
 
-use glam::{Mat4, Vec2, Vec3A};
+use glam::{Mat4, Vec2, Vec3, Vec3A};
 use wgpu::*;
 
 use crate::{
     camera::Camera,
+    material::Volume,
+    math::noise::fbm_vnoise3c,
     render::{RenderFrame, RenderKit},
     shaders::Shaders,
     world::World,
 };
 
 const INTERMEDIATE_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
+const NOISE_SIZE: u32 = 64;
+const NOISE_PERIOD: u32 = 8;
 
 pub struct Cloud {
     pipeline: RenderPipeline,
@@ -25,6 +29,7 @@ pub struct Cloud {
 
     runtime: Buffer,
     runtime_cloud: BindGroup,
+    noise: Volume,
 
     targets: Option<Targets>,
     enabled: bool,
@@ -114,6 +119,7 @@ struct Targets {
 impl Cloud {
     pub fn new(kit: RenderKit, world: &BindGroupLayout) -> Cloud {
         let device = kit.device;
+        let noise = Volume::new(kit.device, kit.queue, "noise", NOISE_SIZE, &noise_data());
 
         let runtime_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("cloud_runtime"),
@@ -148,7 +154,7 @@ impl Cloud {
 
         let cloud_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("cloud"),
-            bind_group_layouts: &[Some(world), Some(&runtime_layout)],
+            bind_group_layouts: &[Some(world), Some(&runtime_layout), Some(noise.layout())],
             immediate_size: 0,
         });
         let resolve_pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -210,6 +216,7 @@ impl Cloud {
             composite_bind_layout,
             runtime,
             runtime_cloud,
+            noise,
             targets: None,
             enabled: false,
             parity: 0,
@@ -342,6 +349,7 @@ impl Cloud {
         rpass.set_pipeline(&self.pipeline);
         rpass.set_bind_group(0, &world.group, &[]);
         rpass.set_bind_group(1, &self.runtime_cloud, &[]);
+        rpass.set_bind_group(2, self.noise.group(), &[]);
         rpass.draw(0..3, 0..1);
     }
 
@@ -653,4 +661,20 @@ fn radical_inverse(mut index: u32, base: u32) -> f32 {
         index /= base;
     }
     result
+}
+
+fn noise_data() -> Vec<u8> {
+    let mut data = vec![0u8; (NOISE_SIZE * NOISE_SIZE * NOISE_SIZE) as usize];
+    for z in 0..NOISE_SIZE {
+        for y in 0..NOISE_SIZE {
+            for x in 0..NOISE_SIZE {
+                let p =
+                    Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) / NOISE_SIZE as f32;
+                let value = fbm_vnoise3c(p, NOISE_PERIOD, 4, 0).clamp(0.0, 1.0);
+                data[((z * NOISE_SIZE + y) * NOISE_SIZE + x) as usize] =
+                    (value * 255.0).round() as u8;
+            }
+        }
+    }
+    data
 }
