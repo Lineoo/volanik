@@ -339,8 +339,7 @@ impl Control {
                     None => {}
                 }
 
-                // TODO sweep sematic
-                let motion = physics.sweep(self.body(camera), self.walking.velocity * dt);
+                let motion = physics.slide(self.body(camera), self.walking.velocity * dt);
                 camera.translation += motion.translation;
 
                 for &normal in &motion.normals {

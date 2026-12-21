@@ -38,18 +38,15 @@ pub struct Physics {
 
 /// Capsule movement through the static scene.
 pub struct Motion {
-    /// Displacement the capsule can actually make after sliding along the
-    /// surfaces it touches.
+    /// Displacement returned by the sweep.
     pub translation: Vec3,
     /// Contact normals pointing away from each touched surface.
     pub normals: SmallVec<[Vec3; 4]>,
 }
 
-impl Motion {
-    fn touch(&mut self, normal: Vec3) {
-        if !self.normals.iter().any(|&known| known.dot(normal) > 0.99) {
-            self.normals.push(normal);
-        }
+fn push_normal(normals: &mut SmallVec<[Vec3; 4]>, normal: Vec3) {
+    if !normals.iter().any(|&known| known.dot(normal) > 0.99) {
+        normals.push(normal);
     }
 }
 
@@ -74,30 +71,83 @@ impl Physics {
         self.rebuild();
     }
 
-    /// Sweeps a capsule by `delta` in short substeps and reports the
-    /// displacement that stays clear of the world, together with the contacts
-    /// along the way. The capsule slides along every surface it touches.
+    #[cfg_attr(not(test), expect(unused))]
     pub fn sweep(&self, mut body: Capsule, delta: Vec3) -> Motion {
+        let start = body.center;
+        let mut normals = SmallVec::new();
+        self.touch(&body, &mut normals);
+        if !normals.is_empty() {
+            return Motion {
+                translation: Vec3::ZERO,
+                normals,
+            };
+        }
+
+        let steps = (delta.length() / (body.radius * 0.5))
+            .ceil()
+            .clamp(1.0, 256.0) as u32;
+        let step = delta / steps as f32;
+        for _ in 0..steps {
+            let from = body.center;
+            body.center = from + step;
+            let mut hit = SmallVec::new();
+            self.touch(&body, &mut hit);
+            if hit.is_empty() {
+                continue;
+            }
+
+            let (mut low, mut high) = (0.0, 1.0);
+            for _ in 0..16 {
+                let mid = (low + high) * 0.5;
+                body.center = from + step * mid;
+                let mut test = SmallVec::new();
+                self.touch(&body, &mut test);
+                if test.is_empty() {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+            body.center = from + step * high;
+            self.touch(&body, &mut normals);
+            body.center = from + step * low;
+            break;
+        }
+        Motion {
+            translation: body.center - start,
+            normals,
+        }
+    }
+
+    pub fn slide(&self, mut body: Capsule, delta: Vec3) -> Motion {
         let start = body.center;
         let steps = (delta.length() / (body.radius * 0.5))
             .ceil()
             .clamp(1.0, 256.0) as u32;
         let step = delta / steps as f32;
-        let mut motion = Motion {
-            translation: Vec3::ZERO,
-            normals: SmallVec::new(),
-        };
+        let mut normals = SmallVec::new();
         for _ in 0..steps {
             body.center += step;
-            let bounds = body.bounds();
-            self.query(bounds, &mut |index| {
-                if let Some(normal) = resolve_shape(&self.shapes[index], &mut body) {
-                    motion.touch(normal);
+            self.query(body.bounds(), &mut |index| {
+                if let Some((normal, depth)) = penetration(&self.shapes[index], &mut body) {
+                    body.center += normal * depth;
+                    push_normal(&mut normals, normal);
                 }
             });
         }
-        motion.translation = body.center - start;
-        motion
+        Motion {
+            translation: body.center - start,
+            normals,
+        }
+    }
+
+    #[cfg_attr(not(test), expect(unused))]
+    fn touch(&self, body: &Capsule, normals: &mut SmallVec<[Vec3; 4]>) {
+        self.query(body.bounds(), &mut |index| {
+            if let Some((normal, _)) = penetration(&self.shapes[index], body) {
+                push_normal(normals, normal);
+            }
+        });
     }
 
     fn rebuild(&mut self) {
@@ -198,7 +248,7 @@ fn build(bounds: &[Bounds], order: &mut [u32], nodes: &mut Vec<Node>, offset: u3
     node
 }
 
-fn resolve_shape(shape: &Obb, body: &mut Capsule) -> Option<Vec3> {
+fn penetration(shape: &Obb, body: &Capsule) -> Option<(Vec3, f32)> {
     let to_local = shape.rotation.conjugate();
     let a = to_local * (body.center - Vec3::Z * body.half - shape.center);
     let b = to_local * (body.center + Vec3::Z * body.half - shape.center);
@@ -217,9 +267,7 @@ fn resolve_shape(shape: &Obb, body: &mut Capsule) -> Option<Vec3> {
             (shape.rotation * local, -depth)
         }
     };
-
-    body.center += normal * (body.radius - signed_distance);
-    Some(normal)
+    Some((normal, body.radius - signed_distance))
 }
 
 fn segment_box(a: Vec3, b: Vec3, half: Vec3) -> (Vec3, Vec3) {
@@ -259,6 +307,7 @@ fn inside_normal(point: Vec3, half: Vec3) -> (Vec3, f32) {
 mod tests {
     use super::*;
     use glam::Quat;
+    use std::f32::consts::FRAC_PI_6;
 
     const BODY: Capsule = Capsule {
         radius: 0.35,
@@ -281,21 +330,51 @@ mod tests {
         }
     }
 
+    fn ground() -> Obb {
+        Obb {
+            center: Vec3::new(0.0, 0.0, -0.5),
+            half: Vec3::new(4.0, 4.0, 0.51),
+            rotation: Quat::IDENTITY,
+        }
+    }
+
     #[test]
     fn ground_contact_reports_up_normal() {
-        let world = Physics::new( []);
+        let world = Physics::new([ground()]);
         let motion = world.sweep(body(0.0, 0.0), Vec3::ZERO);
         assert!(motion.normals.iter().any(|&normal| normal.z > 0.99));
         assert_eq!(motion.translation, Vec3::ZERO);
     }
 
     #[test]
-    fn side_contact_blocks_the_normal_and_slides() {
-        let world = Physics::new( [pillar()]);
+    fn first_contact_stops_without_sliding() {
+        let world = Physics::new([pillar()]);
         let motion = world.sweep(body(1.0, 0.0), Vec3::new(-0.2, 0.3, 0.0));
+        assert!(motion.normals.iter().any(|&normal| normal.x > 0.99));
+        assert!(motion.translation.x > -0.16);
+        assert!((motion.translation.y - 0.225).abs() < 1e-2);
+    }
+
+    #[test]
+    fn slide_pushes_out_and_moves_along_surface() {
+        let world = Physics::new([pillar()]);
+        let motion = world.slide(body(1.0, 0.0), Vec3::new(-0.2, 0.3, 0.0));
         assert!(motion.normals.iter().any(|&normal| normal.x > 0.99));
         assert!(motion.translation.x > -0.2);
         assert!((motion.translation.y - 0.3).abs() < 1e-4);
+    }
+
+    #[test]
+    fn slope_contact_does_not_push_along_normal() {
+        let world = Physics::new([Obb {
+            rotation: Quat::from_rotation_y(-FRAC_PI_6),
+            half: Vec3::new(0.5, 0.5, 3.0),
+            ..pillar()
+        }]);
+        let motion = world.sweep(body(1.8, 0.0), Vec3::new(-0.5, 0.0, 0.0));
+        assert!(motion.normals.iter().any(|&normal| normal.z > 0.4));
+        assert!(motion.translation.x > -0.5);
+        assert!(motion.translation.z.abs() < 1e-4);
     }
 
     #[test]
@@ -331,7 +410,7 @@ mod tests {
 
     #[test]
     fn set_shapes_rebuilds_the_broad_phase() {
-        let mut world = Physics::new( []);
+        let mut world = Physics::new([]);
         world.shapes(&[pillar()]);
         let motion = world.sweep(body(1.0, 0.0), Vec3::new(-0.2, 0.0, 0.0));
         assert!(motion.normals.iter().any(|&normal| normal.x > 0.99));
