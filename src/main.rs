@@ -7,6 +7,7 @@ use crate::{
     control::Control,
     cycle::Cycle,
     hud::{Hud, HudSettings},
+    input::Input,
     music::Music,
     overlay::Overlay,
     physics::Physics,
@@ -18,7 +19,6 @@ use crate::{
     terrain::{Terrain, TerrainSettings},
     time::Time,
     wind::{Wind, WindSettings},
-    window::Input,
     world::{World, WorldGroup, WorldUniform},
 };
 
@@ -29,6 +29,7 @@ mod control;
 mod cycle;
 mod gamepad;
 mod hud;
+mod input;
 mod material;
 mod math;
 mod mesh;
@@ -137,9 +138,12 @@ impl Volanik {
     fn prepare(&mut self) {
         let dt = self.time.tick();
 
-        let input = match self.overlay.wants_keyboard() {
-            true => &Input::default(),
-            false => &self.input,
+        let enabled = !self.overlay.wants_keyboard();
+        self.input.update(dt.as_secs_f32(), enabled);
+        let mut blocked = Input::default();
+        let input = match enabled {
+            true => &mut self.input,
+            false => &mut blocked,
         };
 
         let vel = (self.state.control).update(&mut self.state.camera, input, dt, &self.physics);

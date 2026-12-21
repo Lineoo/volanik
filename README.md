@@ -21,7 +21,8 @@
     - `noise` - 值噪声、Worley 噪声与 fbm
     - `shape` - 形状
 - `render` - GPU 资源管理
-- `window` - winit 窗口管理和输入管理
+- `window` - winit 窗口管理
+- `input` - 输入状态、命令帧与命令缓冲
 - `gamepad` - 手柄轮询、热插拔与映射
 - `sound` - 声音系统
     - `dsp` - 声音处理

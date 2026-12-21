@@ -2,7 +2,7 @@ use std::{f64::consts::TAU, time::Duration};
 
 use glam::Vec3;
 
-use crate::window::Input;
+use crate::input::Input;
 
 const DEFAULT_PERIOD: f64 = 86_400.0;
 

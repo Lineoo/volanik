@@ -4,9 +4,9 @@ use glam::{DVec2, EulerRot, Mat3, Quat, Vec3};
 
 use crate::{
     camera::Camera,
+    input::Input,
     math::{lpc, shape::Capsule},
     physics::Physics,
-    window::Input,
 };
 
 const AIR_SCALE_HEIGHT: f32 = 8_000.0;
@@ -67,7 +67,6 @@ pub struct Walking {
     pub climb: f32,
     // runtime
     pub velocity: Vec3,
-    pub jump_held: bool,
     pub mode: WalkingMode,
 }
 
@@ -112,7 +111,6 @@ impl Default for Walking {
             grab_vel: 1.0,
             climb: 2.5,
             velocity: Vec3::ZERO,
-            jump_held: false,
             mode: WalkingMode::Air {
                 add: Vec3::ZERO,
                 auth: 0.0,
@@ -170,7 +168,7 @@ impl Control {
     pub fn update(
         &mut self,
         camera: &mut Camera,
-        input: &Input,
+        input: &mut Input,
         dt: Duration,
         physics: &Physics,
     ) -> Vec3 {
@@ -290,12 +288,10 @@ impl Control {
                     }
                 }
 
-                let jump_pressed = input.space || input.pad_jump;
-                let just_jumped = jump_pressed && !self.walking.jump_held;
-                self.walking.jump_held = jump_pressed;
+                let jump_ready = !matches!(self.walking.mode, WalkingMode::Air { .. });
 
                 // jump
-                match just_jumped.then_some(self.walking.mode) {
+                match input.jump(jump_ready).then_some(self.walking.mode) {
                     Some(WalkingMode::Air { .. }) => {
                         // cannot jump
                     }

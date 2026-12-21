@@ -19,6 +19,7 @@ use crate::{
     control::{Control, ControlMode, Gliding, Walking, WalkingMode},
     cycle::Cycle,
     hud::HudSettings,
+    input::Input,
     remote::Remote,
     render::{Render, RenderKit},
     skybox::SkyboxUniform,
@@ -26,7 +27,6 @@ use crate::{
     terrain::{Terrain, TerrainSettings},
     time::Time,
     wind::WindSettings,
-    window::Input,
 };
 
 const TARGET_FRAME_SECONDS: f32 = 1.0 / 60.0;

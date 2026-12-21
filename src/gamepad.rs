@@ -3,7 +3,7 @@
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use glam::Vec2;
 
-use crate::window::Input;
+use crate::input::Input;
 
 const MOVE_CURVE: f32 = 1.0;
 const LOOK_CURVE: f32 = 1.6;

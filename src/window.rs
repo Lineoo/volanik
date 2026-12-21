@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use gilrs::PowerInfo;
-use glam::{DVec2, Vec2};
+use glam::DVec2;
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
@@ -15,7 +14,8 @@ use winit::{
 };
 
 use crate::{
-    Volanik, VolanikState, gamepad::Gamepad, overlay::Overlay, remote::Remote, render::Render,
+    Volanik, VolanikState, gamepad::Gamepad, input::Input, overlay::Overlay, remote::Remote,
+    render::Render,
 };
 
 #[derive(Default)]
@@ -34,29 +34,6 @@ struct MainWindow {
 struct Mouse {
     drag: Option<PhysicalPosition<f64>>,
     lock: bool,
-}
-
-#[derive(Default)]
-pub struct Input {
-    pub w: bool,
-    pub a: bool,
-    pub s: bool,
-    pub d: bool,
-    pub q: bool,
-    pub e: bool,
-    pub r: bool,
-    pub f: bool,
-    pub z: bool,
-    pub x: bool,
-    pub space: bool,
-    pub stick: Vec2,
-    pub look: Vec2,
-    pub lift: f32,
-    pub roll: f32,
-    pub day: f32,
-    pub pad_jump: bool,
-    pub pad_focus: bool,
-    pub pad: Option<(String, PowerInfo)>,
 }
 
 impl MainEventLoop {
