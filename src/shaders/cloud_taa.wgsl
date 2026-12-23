@@ -93,7 +93,7 @@ fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let cloud = bilinear_color(cloud_color, uv * cloud_size);
     let dist = bilinear_dist(cloud_dist, uv * cloud_size);
     let scene = textureLoad(scene_depth, vec2i(pos.xy), 0);
-    if scene < 1.0 && dist > 0.9 && dist > scene {
+    if scene > 0.0 && dist < 0.1 && dist < scene {
         return vec4f(0.0);
     }
 

@@ -6,7 +6,6 @@ pub struct Camera {
     pub rot: Quat,
     pub fov: f32,
     pub near: f32,
-    pub far: f32,
 }
 
 impl Default for Camera {
@@ -16,14 +15,13 @@ impl Default for Camera {
             rot: Quat::from_euler(EulerRot::ZXZ, 0.0, 1.68, 0.0),
             fov: 1.8,
             near: 0.1,
-            far: 100_000.0,
         }
     }
 }
 
 impl Camera {
     pub fn local_to_ndc(&self, aspect: f32) -> Mat4 {
-        glam::camera::rh::proj::directx::perspective(self.fov, aspect, self.near, self.far)
+        glam::camera::rh::proj::directx::perspective_infinite_reverse(self.fov, aspect, self.near)
     }
 
     pub fn ndc_to_local(&self, aspect: f32) -> Mat4 {

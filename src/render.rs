@@ -442,7 +442,7 @@ fn msaa_rpass<'encoder>(
         depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
             view: depth_view,
             depth_ops: Some(Operations {
-                load: LoadOp::Clear(1.0),
+                load: LoadOp::Clear(0.0),
                 store: StoreOp::Store,
             }),
             stencil_ops: None,
@@ -472,7 +472,7 @@ fn plain_rpass<'encoder>(
         depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
             view: depth_view,
             depth_ops: Some(Operations {
-                load: LoadOp::Clear(1.0),
+                load: LoadOp::Clear(0.0),
                 store: StoreOp::Store,
             }),
             stencil_ops: None,

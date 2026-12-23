@@ -41,7 +41,7 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 @fragment
 fn fs_main(in: VertexOutput) -> Fragment {
     if clouds.enabled < 0.5 {
-        return Fragment(vec4f(0), 1.0);
+        return Fragment(vec4f(0), 0.0);
     }
 
     let ray = camera_ray(in.ndc + runtime.jitter, world.ndc_to_local, world.local_to_world);
@@ -62,7 +62,7 @@ fn fs_clouds(p: vec3f, dir: vec3f, dir_sun: vec3f) -> Fragment {
     let s_farthest = max(select(s_high.y, s_low.x, s_low.x > 0.0), 0.0);
     var s = s_nearest;
     let st = min(s_farthest, clouds.dist);
-    if s > 300e3 { return Fragment(vec4f(0), 1.0); }
+    if s > 300e3 { return Fragment(vec4f(0), 0.0); }
     let noum = f32(clouds.step * (clouds.step + 1) * (2 * clouds.step + 1)) / 6.0;
     let interval = mix(0.5, hash13(dir * 213.7 + fract(world.time * 62.1)), clouds.random);
 

@@ -438,7 +438,6 @@ impl OverlayFrame<'_> {
                     ui.label("透视");
                     ui.horizontal(|ui| {
                         ui.add(DragValue::new(&mut camera.near).speed(0.1));
-                        ui.add(DragValue::new(&mut camera.far).speed(0.1));
                     });
                     ui.end_row();
                 });

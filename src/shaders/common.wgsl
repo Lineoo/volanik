@@ -21,15 +21,15 @@ struct Ray {
     dir: vec3f,
 }
 
-// Reconstruct a view ray from NDC. The mid-depth sample avoids the far-plane
-// homogeneous w collapsing to zero at large far/near ratios.
+// Reconstruct a view ray from NDC. Depth is reversed, so the near plane is 1.
+// The mid-depth sample avoids the infinite far plane's homogeneous w of zero.
 fn camera_ray(ndc: vec2f, ndc_to_local: mat4x4f, local_to_world: mat4x4f) -> Ray {
     let rot = mat3x3f(
         local_to_world[0].xyz,
         local_to_world[1].xyz,
         local_to_world[2].xyz
     );
-    let pv_near = ndc_to_local * vec4f(ndc, 0.0, 1.0);
+    let pv_near = ndc_to_local * vec4f(ndc, 1.0, 1.0);
     let pv_mid = ndc_to_local * vec4f(ndc, 0.5, 1.0);
     let pw_near = pv_near / pv_near.w;
     let pw_mid = pv_mid / pv_mid.w;

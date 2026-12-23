@@ -261,7 +261,7 @@ fn create_pipeline(
         depth_stencil: Some(DepthStencilState {
             format: TextureFormat::Depth32Float,
             depth_write_enabled: Some(true),
-            depth_compare: Some(CompareFunction::LessEqual),
+            depth_compare: Some(CompareFunction::GreaterEqual),
             stencil: StencilState::default(),
             bias: DepthBiasState::default(),
         }),
