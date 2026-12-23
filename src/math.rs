@@ -1,6 +1,7 @@
 pub mod noise;
 pub mod shape;
 
+/// `value += (target - value) * lpc(dt, tau);`
 pub fn lpc(dt: f32, tau: f32) -> f32 {
     1.0 - (-dt / tau).exp()
 }

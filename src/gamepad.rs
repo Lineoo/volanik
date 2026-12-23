@@ -37,14 +37,7 @@ impl Gamepad {
     }
 
     pub fn poll(&mut self, input: &mut Input, deadzone: f32, enabled: bool) -> Actions {
-        input.pad = None;
-        input.stick = Vec2::ZERO;
-        input.look = Vec2::ZERO;
-        input.lift = 0.0;
-        input.roll = 0.0;
-        input.day = 0.0;
-        input.pad_jump = false;
-        input.pad_focus = false;
+        input.reset();
 
         let mut actions = Actions::default();
         let Some(gilrs) = &mut self.gilrs else {

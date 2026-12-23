@@ -16,7 +16,7 @@ use crate::{
     building::BuildingSettings,
     camera::Camera,
     cloud::CloudsUniform,
-    control::{Control, ControlMode, Gliding, Walking, WalkingMode},
+    control::{Control, ControlMode, Walking, WalkingMode},
     cycle::Cycle,
     hud::HudSettings,
     input::Input,
@@ -479,44 +479,57 @@ impl OverlayFrame<'_> {
                             ui.end_row();
                         }
                         ControlMode::Gliding => {
-                            let Gliding {
-                                thrust,
-                                gravity,
-                                lift,
-                                drag,
-                                momentum,
-                            } = &mut control.gliding;
                             ui.small("控制模式：滑翔");
                             ui.end_row();
-                            ui.label("推力");
+                            ui.label("控制力");
                             ui.add(
-                                DragValue::new(thrust)
-                                    .speed(1.0)
-                                    .range(0.0..=200.0)
+                                DragValue::new(&mut control.gliding.thrust)
+                                    .speed(0.01)
+                                    .range(0.0..=1e6)
                                     .suffix(" m/s²"),
+                            );
+                            ui.end_row();
+                            ui.label("加速系数");
+                            ui.add(
+                                DragValue::new(&mut control.gliding.boost)
+                                    .speed(0.01)
+                                    .range(0.0..=1e6),
+                            );
+                            ui.end_row();
+                            ui.label("加速限制");
+                            ui.add(
+                                DragValue::new(&mut control.gliding.limit)
+                                    .speed(0.01)
+                                    .range(0.0..=1e6),
                             );
                             ui.end_row();
                             ui.label("重力");
                             ui.add(
-                                DragValue::new(gravity)
+                                DragValue::new(&mut control.gliding.gravity)
                                     .speed(0.1)
-                                    .range(0.0..=50.0)
+                                    .range(0.0..=1e6)
                                     .suffix(" m/s²"),
                             );
                             ui.end_row();
-                            ui.label("升力");
+                            ui.label("侧控时间");
                             ui.add(
-                                DragValue::new(lift)
+                                DragValue::new(&mut control.gliding.side)
                                     .speed(1e-3)
-                                    .range(0.0..=0.5)
-                                    .suffix(" m²/kg"),
+                                    .range(0.0..=1.0),
                             );
                             ui.end_row();
-                            ui.label("阻力");
-                            ui.add(DragValue::new(drag).speed(1e-3).range(0.0..=1.0));
-                            ui.end_row();
+
                             ui.label("速度");
-                            ui.monospace(format!("{:.0} m/s", momentum.length()));
+                            ui.monospace(format!("{:.0} m/s", control.gliding.velocity.length()));
+                            ui.end_row();
+                            ui.label("垂直");
+                            ui.monospace(format!("{:.0} m/s", control.gliding.velocity.z.abs()));
+                            ui.end_row();
+                            ui.label("水平");
+                            ui.monospace(format!(
+                                "{:.0} m/s",
+                                control.gliding.velocity.truncate().length()
+                            ));
                             ui.end_row();
                         }
                         ControlMode::Walking => {
@@ -587,6 +600,8 @@ impl OverlayFrame<'_> {
                             ui.end_row();
                         }
                     }
+                    ui.separator();
+                    ui.end_row();
                     ui.label("鼠标灵敏度");
                     ui.add(Slider::new(&mut control.mouse_sensitivity, 0.1e-3..=2.0e-3));
                     ui.end_row();

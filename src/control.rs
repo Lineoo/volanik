@@ -9,12 +9,6 @@ use crate::{
     physics::Physics,
 };
 
-const AIR_SCALE_HEIGHT: f32 = 8_000.0;
-const LIFT_ZERO: f32 = 0.4;
-const LIFT_SLOPE: f32 = 4.0;
-const LIFT_LIMIT: f32 = 1.5;
-const INDUCED_DRAG: f32 = 0.1;
-
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Control {
     pub camera_level_speed: f32,
@@ -49,9 +43,11 @@ pub struct Floating {
 pub struct Gliding {
     pub thrust: f32,
     pub gravity: f32,
-    pub lift: f32,
-    pub drag: f32,
-    pub momentum: Vec3,
+    pub boost: f32,
+    pub side: f32,
+    pub limit: f32,
+    pub camera_level_speed: f32,
+    pub velocity: Vec3,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -89,11 +85,13 @@ impl Default for Floating {
 impl Default for Gliding {
     fn default() -> Self {
         Self {
-            thrust: 20.0,
+            thrust: 100.0,
+            boost: 0.1,
             gravity: 9.81,
-            lift: 0.05,
-            drag: 0.02,
-            momentum: Vec3::ZERO,
+            side: 0.1,
+            limit: 100.0,
+            camera_level_speed: 0.01,
+            velocity: Vec3::ZERO,
         }
     }
 }
@@ -153,7 +151,7 @@ impl Control {
         let factor = (delta * self.scroll_sensitivity).exp();
         let speed = match self.control {
             ControlMode::Floating => &mut self.floating.speed,
-            ControlMode::Gliding => &mut self.gliding.thrust,
+            ControlMode::Gliding => &mut self.gliding.boost,
             ControlMode::Walking => &mut self.walking.speed,
         };
         *speed *= factor;
@@ -172,70 +170,57 @@ impl Control {
         dt: Duration,
         physics: &Physics,
     ) -> Vec3 {
+        let dt = dt.as_secs_f32();
+
         let scalar = |x: bool| if x { 1f32 } else { 0f32 };
         let dir = Vec3::new(
             scalar(input.d) - scalar(input.a) + input.stick.x,
             scalar(input.r) - scalar(input.f) + input.lift,
             scalar(input.s) - scalar(input.w) - input.stick.y,
         );
+        let roll = scalar(input.q) - scalar(input.e) + input.roll;
 
         let target_fov = match self.focus || input.pad_focus {
             true => self.focus_fov,
             false => self.base_fov,
         };
-        camera.fov += (target_fov - camera.fov) * lpc(dt.as_secs_f32(), self.focus_tau);
+        camera.fov += (target_fov - camera.fov) * lpc(dt, self.focus_tau);
 
-        let dt = dt.as_secs_f32();
         let look = input.look * (self.stick_sensitivity * dt);
         camera.rot *= Quat::from_euler(EulerRot::YXZ, -look.x, look.y, 0.0);
-        let roll = (scalar(input.q) - scalar(input.e) + input.roll) * self.roll_speed;
+
         match self.control {
             ControlMode::Floating => {
-                let speed = self.floating.speed;
-                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
+                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll * self.roll_speed);
                 camera.rot = keep_level(camera.rot, self.camera_level_speed);
 
+                let speed = self.floating.speed;
                 let vel = horizon(camera.rot) * dir * speed;
                 camera.translation += vel * dt;
                 vel
             }
             ControlMode::Gliding => {
-                let Gliding {
-                    thrust,
-                    gravity,
-                    lift,
-                    drag,
-                    momentum,
-                } = &mut self.gliding;
-                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll);
+                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, roll * self.roll_speed);
+                camera.rot = keep_level(camera.rot, self.gliding.camera_level_speed);
 
-                let speed = momentum.length();
-                let heading = *momentum / speed.max(1.0e-3);
+                let forward = camera.rot * Vec3::NEG_Z;
                 let up = camera.rot * Vec3::Y;
+                let speed = self.gliding.velocity.dot(up);
+                let airflow = speed * (-speed / self.gliding.limit).exp();
+                let direction = self.gliding.velocity.project_onto(forward);
+                let adjust = (direction - self.gliding.velocity) * lpc(dt, self.gliding.side);
+                self.gliding.velocity += adjust
+                    + Vec3::NEG_Z * self.gliding.gravity * dt
+                    + forward * airflow * self.gliding.boost * dt
+                    + camera.rot * dir * self.gliding.thrust * dt;
 
-                let alpha = (-up.dot(heading)).clamp(-1.0, 1.0).asin();
-                let cl = (LIFT_ZERO + LIFT_SLOPE * alpha).clamp(-LIFT_LIMIT, LIFT_LIMIT);
-                let stall = alpha.cos();
-                let density = (-camera.translation.z.max(0.0) / AIR_SCALE_HEIGHT).exp();
-                let drag_coeff = *drag + INDUCED_DRAG * cl * cl;
-                let lift_dir = (up - heading * up.dot(heading)).normalize_or_zero();
-                let thrust_dir = camera.rot * dir * *thrust;
+                let motion = physics.slide(Control::body(camera), self.gliding.velocity * dt);
+                camera.translation += motion.translation;
 
-                let steps = (dt / 0.05).ceil().max(1.0) as u32;
-                let step = dt / steps as f32;
-                for _ in 0..steps {
-                    let q = 0.5 * density * momentum.length_squared();
-                    *momentum += (lift_dir * (q * *lift * cl * stall)
-                        - heading * (q * *lift * drag_coeff)
-                        - Vec3::Z * *gravity)
-                        * step;
-                    *momentum += thrust_dir * step;
-                    camera.translation += *momentum * step;
-                }
-                *momentum
+                self.gliding.velocity
             }
             ControlMode::Walking => {
-                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll);
+                camera.rot *= Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, -roll * self.roll_speed);
                 camera.rot = keep_level(camera.rot, self.camera_level_speed);
 
                 // plane move
@@ -256,16 +241,16 @@ impl Control {
                     }
                     WalkingMode::WallLeft { normal } => {
                         let back = (normal).cross(Vec3::Z);
-                        let up = (back).cross(normal);
-                        let wish_dir = Mat3::from_cols(normal, up, back) * dir;
+                        // let up = (back).cross(normal);
+                        let wish_dir = Mat3::from_cols(normal, Vec3::ZERO, back) * dir;
                         let wish_vel =
                             wish_dir * self.walking.wall_speed - normal * self.walking.grab_vel;
                         self.walking.velocity = wish_vel;
                     }
                     WalkingMode::WallRight { normal } => {
                         let front = (normal).cross(Vec3::Z);
-                        let up = (front).cross(normal);
-                        let wish_dir = Mat3::from_cols(-normal, up, -front) * dir;
+                        // let up = (front).cross(normal);
+                        let wish_dir = Mat3::from_cols(-normal, Vec3::ZERO, -front) * dir;
                         let wish_vel =
                             wish_dir * self.walking.wall_speed - normal * self.walking.grab_vel;
                         self.walking.velocity = wish_vel;
@@ -339,7 +324,7 @@ impl Control {
                     None => {}
                 }
 
-                let motion = physics.slide(self.body(camera), self.walking.velocity * dt);
+                let motion = physics.slide(Control::body(camera), self.walking.velocity * dt);
                 camera.translation += motion.translation;
 
                 for &normal in &motion.normals {
@@ -383,7 +368,7 @@ impl Control {
         }
     }
 
-    fn body(&self, camera: &Camera) -> Capsule {
+    fn body(camera: &Camera) -> Capsule {
         Capsule {
             center: camera.translation - Vec3::Z * 0.600,
             radius: 0.35,

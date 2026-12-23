@@ -35,6 +35,17 @@ impl Input {
     pub fn jump(&mut self, ready: bool) -> bool {
         self.jump_buffer.take(ready)
     }
+
+    pub fn reset(&mut self) {
+        self.pad = None;
+        self.stick = Vec2::ZERO;
+        self.look = Vec2::ZERO;
+        self.lift = 0.0;
+        self.roll = 0.0;
+        self.day = 0.0;
+        self.pad_jump = false;
+        self.pad_focus = false;
+    }
 }
 
 pub struct CommandBuffer {
